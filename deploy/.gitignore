@@ -1,0 +1,2 @@
+# Real settings of a deployment: secrets, never committed (stack.env.example is the template).
+stack.env
