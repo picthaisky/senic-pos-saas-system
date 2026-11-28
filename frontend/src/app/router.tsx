@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import { Navigate, type RouteObject } from 'react-router'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { RouteError } from '@/components/layout/RouteError'
 import { PageSpinner } from '@/components/ui'
 import { RequireAuth, RequireRole, StartRedirect } from '@/features/auth/components/guards'
 import { LoginPage } from '@/features/auth/pages/LoginPage'
@@ -43,6 +44,12 @@ const pages: Record<string, () => Promise<{ Component: ComponentType }>> = {
 export const routes: RouteObject[] = [
   {
     // Shown while the first page chunk downloads.
+    // For a failure outside the signed-in layout (the sign-in page, the layout itself).
+    errorElement: (
+      <div className="flex min-h-screen">
+        <RouteError />
+      </div>
+    ),
     hydrateFallbackElement: (
       <div className="flex min-h-screen">
         <PageSpinner />
@@ -56,11 +63,17 @@ export const routes: RouteObject[] = [
           {
             element: <AppLayout />,
             children: [
-              { index: true, element: <StartRedirect /> },
-              ...NAV_ITEMS.map((item) => ({
-                element: <RequireRole roles={item.roles} />,
-                children: [{ path: item.path, lazy: pages[item.path] }],
-              })),
+              // A page that fails keeps the menu around it, so the user can go elsewhere.
+              {
+                errorElement: <RouteError />,
+                children: [
+                  { index: true, element: <StartRedirect /> },
+                  ...NAV_ITEMS.map((item) => ({
+                    element: <RequireRole roles={item.roles} />,
+                    children: [{ path: item.path, lazy: pages[item.path] }],
+                  })),
+                ],
+              },
             ],
           },
         ],

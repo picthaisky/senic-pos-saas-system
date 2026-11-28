@@ -1,0 +1,3 @@
+# Copies the editor's Local History extension keeps of every saved file. They include
+# copies of deploy/stack.env, which holds secrets: never commit this folder.
+.history/

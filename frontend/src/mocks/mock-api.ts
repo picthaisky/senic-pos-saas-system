@@ -1,3 +1,4 @@
+import { newId } from '@/lib/new-id'
 import axios, { AxiosError, type AxiosInstance } from 'axios'
 import { type AuthSession, ROLES, type Role, type User } from '@/stores/auth'
 import { dataRoutes } from './mock-data'
@@ -55,7 +56,7 @@ const authRoutes: MockRoute[] = [
       const { tenantId, email, password } = body as Record<string, string>
       if (!tenantId || !email || !password || password.length < 6) return unauthorized
       const user: User = {
-        id: crypto.randomUUID(),
+        id: newId(),
         email,
         name: email.split('@')[0],
         tenantId,
