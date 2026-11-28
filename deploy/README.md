@@ -102,6 +102,8 @@ Workflow นี้ไม่แก้ stack ที่มีอยู่แล้�
 
 ## ขั้นที่ 4: ตั้งค่าการ deploy อัตโนมัติ
 
+ถ้ายังไม่ได้ตั้ง secret ของ Portainer เลย workflow `Deploy` จะ build และ push image ตามปกติ แล้วจบด้วยคำเตือน "Not deployed" โดยไม่ล้ม run ที่เป็นสีแดงบน `main` จึงหมายถึงมีบางอย่างเสียจริงเสมอ
+
 ใน environment `production` ของ GitHub เลือกแบบใดแบบหนึ่ง
 
 | แบบ             | ต้องตั้ง                                       | ผล                                                                          |
@@ -193,6 +195,19 @@ docker start <container api> <container web>
 **ยังไม่รู้เวลาที่ใช้กับข้อมูลขนาดจริง** ให้ซ้อมอีกครั้งเมื่อมีข้อมูลจริงและจดเวลาไว้
 CI ซ้อมกู้คืนลงฐานข้อมูลเปล่าทุกครั้งที่รัน (job `stack`)
 
+### รูปสินค้า
+
+รูปที่ร้านอัปโหลดเก็บใน volume `uploads` ของ container `api` **ไม่อยู่ในไฟล์สำรองของฐานข้อมูล**
+
+- เมื่อตั้งปลายทางนอก server ตามหัวข้อถัดไป `backup-offsite` คัดลอกรูปไปที่โฟลเดอร์ `uploads` ใต้ปลายทางเดียวกันทุก 5 นาที รูปที่ถูกลบในแอปยังอยู่ที่ปลายทาง
+- ถ้าไม่ตั้งปลายทาง รูปมีอยู่บน server เครื่องเดียว ถ้าดิสก์เสีย สินค้ายังอยู่ครบจากไฟล์สำรองของฐานข้อมูล แต่รูปหาย ต้องอัปโหลดใหม่
+- กู้รูปกลับบน server ใหม่ (หลังสร้าง stack ด้วยตัวแปรชุดเดิม):
+
+```bash
+docker compose -p senicpos run --rm --entrypoint sh -v senicpos_uploads:/restore backup-offsite -c \
+  'rclone copy "offsite:$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/uploads" /restore'
+```
+
 ### เก็บสำเนานอก server
 
 Container `backup-offsite` คัดลอกไฟล์ `.dump` ทุกไฟล์ไปยังที่เก็บแบบ S3 (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO และผู้ให้บริการอื่นที่ใช้ API เดียวกัน)
@@ -280,6 +295,19 @@ docker compose -p senicpos-local --env-file /path/to/stack.env -f deploy/docker-
 ```
 
 บน `localhost` เบราว์เซอร์ยอมรับ cookie แบบ `Secure` ผ่าน HTTP จึง login ได้ตามปกติ
+
+## ทดสอบโหลด
+
+`deploy/load-test.mjs` วัดว่า stack ทำงานอย่างไรเมื่อมีข้อมูลขนาดร้านที่ขายดี: นำเข้าสินค้า ขายพร้อมกันหลายเครื่อง แล้ววัดหน้าจอที่อ่านข้อมูลทั้งหมด (dashboard, รายงาน, รายการ)
+
+**สคริปต์นี้เติมสินค้าและบิลหลายพันรายการลงในร้าน** ใช้กับ stack ที่สร้างเพื่อการนี้เท่านั้น (ตามหัวข้อ "ทดสอบ stack ในเครื่อง") ห้ามใช้กับ production สคริปต์ไม่เริ่มถ้าไม่ตั้ง `LOAD_CONFIRM`
+
+```bash
+LOAD_URL=http://localhost:8080 LOAD_TENANT_ID=... LOAD_EMAIL=... LOAD_PASSWORD=... \
+LOAD_CONFIRM=this-stack-is-disposable LOAD_ITEMS=5000 LOAD_ORDERS=20000 node deploy/load-test.mjs
+```
+
+ผลที่วัดไว้และข้อสรุปอยู่ใน `docs/project/09-improvement-plan.md` หัวข้อระยะ D ตัวเลขขึ้นกับเครื่องที่รัน ใช้เทียบก่อนและหลังการแก้บนเครื่องเดียวกัน ไม่ใช่ตัวเลขของ server จริง
 
 ## ตรวจว่า stack ใช้งานได้ (smoke test)
 
