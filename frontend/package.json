@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "check:bundle": "node scripts/check-bundle.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "format": "prettier --write .",

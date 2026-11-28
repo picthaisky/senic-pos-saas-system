@@ -48,6 +48,8 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
+      # After the build: the app must stay within its size budget (scripts/check-bundle.mjs).
+      - run: npm run check:bundle
 
   deploy-files:
     name: Deployment files

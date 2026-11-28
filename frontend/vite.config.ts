@@ -63,6 +63,33 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          // Libraries in files of their own, apart from the app's code. A release changes the
+          // app's code, and a till then downloads only that small file again: the libraries
+          // it already has keep their names (scripts/check-bundle.mjs holds the sizes).
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined
+            // The package a file belongs to: "react-dom", "@tanstack/react-query", ...
+            const path = (id.split('node_modules/').pop() ?? '').split('/')
+            const name = path[0].startsWith('@') ? `${path[0]}/${path[1]}` : path[0]
+            const scope = path[0]
+            if (['react', 'react-dom', 'scheduler', 'react-router'].includes(name)) return 'react'
+            if (['zod', 'react-hook-form'].includes(name) || scope === '@hookform') return 'forms'
+            if (name === 'recharts' || name.startsWith('d3-') || name === 'victory-vendor')
+              return 'charts'
+            if (name === '@microsoft/signalr') return 'realtime'
+            if (
+              ['axios', 'i18next', 'react-i18next', 'zustand', 'idb'].includes(name) ||
+              scope === '@tanstack'
+            )
+              return 'data'
+            return undefined
+          },
+        },
+      },
+    },
     server: {
       port: 5173,
       // Tests only: one test reads the server's list of error codes from ../backend.
