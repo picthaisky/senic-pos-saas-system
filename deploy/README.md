@@ -296,6 +296,19 @@ docker compose -p senicpos-local --env-file /path/to/stack.env -f deploy/docker-
 
 บน `localhost` เบราว์เซอร์ยอมรับ cookie แบบ `Secure` ผ่าน HTTP จึง login ได้ตามปกติ
 
+## ทดสอบโหลด
+
+`deploy/load-test.mjs` วัดว่า stack ทำงานอย่างไรเมื่อมีข้อมูลขนาดร้านที่ขายดี: นำเข้าสินค้า ขายพร้อมกันหลายเครื่อง แล้ววัดหน้าจอที่อ่านข้อมูลทั้งหมด (dashboard, รายงาน, รายการ)
+
+**สคริปต์นี้เติมสินค้าและบิลหลายพันรายการลงในร้าน** ใช้กับ stack ที่สร้างเพื่อการนี้เท่านั้น (ตามหัวข้อ "ทดสอบ stack ในเครื่อง") ห้ามใช้กับ production สคริปต์ไม่เริ่มถ้าไม่ตั้ง `LOAD_CONFIRM`
+
+```bash
+LOAD_URL=http://localhost:8080 LOAD_TENANT_ID=... LOAD_EMAIL=... LOAD_PASSWORD=... \
+LOAD_CONFIRM=this-stack-is-disposable LOAD_ITEMS=5000 LOAD_ORDERS=20000 node deploy/load-test.mjs
+```
+
+ผลที่วัดไว้และข้อสรุปอยู่ใน `docs/project/09-improvement-plan.md` หัวข้อระยะ D ตัวเลขขึ้นกับเครื่องที่รัน ใช้เทียบก่อนและหลังการแก้บนเครื่องเดียวกัน ไม่ใช่ตัวเลขของ server จริง
+
 ## ตรวจว่า stack ใช้งานได้ (smoke test)
 
 `deploy/smoke-test.mjs` ตรวจ stack ที่รันอยู่ผ่านที่อยู่สาธารณะของมัน ไม่ต้องติดตั้งอะไรเพิ่มนอกจาก Node

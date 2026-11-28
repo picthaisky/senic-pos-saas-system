@@ -69,27 +69,32 @@ public class SalesReportRepository : ISalesReportRepository
 
     public async Task<IReadOnlyList<ItemSales>> ByItemAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
     {
-        var rows = await SoldLines(tenantId, fromUtc, toUtc)
-            .GroupBy(oi => new { oi.InventoryItemId, oi.InventoryItem!.Name, oi.InventoryItem.Category })
-            .Select(g => new
+        // Written as joins, not through oi.Order and oi.InventoryItem: a sum that reaches into the
+        // bill through the navigation makes the database run a query of its own for every item
+        // (measured: half a second for 5,000 items, whatever the number of bills).
+        var rows = await (
+            from line in _context.Set<OrderItem>().AsNoTracking()
+            join bill in Sales(tenantId, fromUtc, toUtc) on line.OrderId equals bill.Id
+            join item in _context.InventoryItems.AsNoTracking() on line.InventoryItemId equals item.Id
+            group new { line, bill } by new { line.InventoryItemId, item.Name, item.Category } into g
+            select new
             {
                 g.Key.InventoryItemId,
                 g.Key.Name,
                 g.Key.Category,
-                Quantity = g.Sum(oi => oi.Quantity),
-                Amount = g.Sum(oi => oi.Subtotal),
-                // A line's share of what its bill earned without VAT: (net - tax) is the bill after
-                // every discount, and the lines share it by their amounts.
+                Quantity = g.Sum(x => x.line.Quantity),
+                Amount = g.Sum(x => x.line.Subtotal),
+                // A line's share of what its bill earned without VAT: (net - tax) is the bill
+                // after every discount, and the lines share it by their amounts.
                 // A cost of 0 is a cost nobody entered (it is what a new item starts with), not
                 // goods that were free: counting it would show the whole price as profit. Such
                 // lines are left out, which can only understate the profit.
-                CostedRevenue = g.Sum(oi => oi.UnitCost == null || oi.UnitCost == 0 || oi.Order!.TotalAmount == 0
+                CostedRevenue = g.Sum(x => x.line.UnitCost == null || x.line.UnitCost == 0 || x.bill.TotalAmount == 0
                     ? 0
-                    : oi.Subtotal * (oi.Order.NetAmount - oi.Order.TaxAmount) / oi.Order.TotalAmount),
-                Cost = g.Sum(oi => oi.UnitCost == null ? 0 : oi.UnitCost.Value * oi.Quantity),
-                CostedQuantity = g.Sum(oi => oi.UnitCost == null || oi.UnitCost == 0 ? 0 : oi.Quantity)
-            })
-            .ToListAsync(cancellationToken);
+                    : x.line.Subtotal * (x.bill.NetAmount - x.bill.TaxAmount) / x.bill.TotalAmount),
+                Cost = g.Sum(x => x.line.UnitCost == null ? 0 : x.line.UnitCost.Value * x.line.Quantity),
+                CostedQuantity = g.Sum(x => x.line.UnitCost == null || x.line.UnitCost == 0 ? 0 : x.line.Quantity)
+            }).ToListAsync(cancellationToken);
         return rows.Select(r => new ItemSales(r.InventoryItemId, r.Name, r.Category, r.Quantity, r.Amount, r.CostedRevenue, r.Cost, r.CostedQuantity)).ToList();
     }
 

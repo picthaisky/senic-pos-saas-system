@@ -37,7 +37,7 @@ public class SalesReportService : ISalesReportService
         var toUtc = TimeZoneInfo.ConvertTimeToUtc(to.AddDays(1).ToDateTime(TimeOnly.MinValue), timeZone);
 
         var totals = await _reports.TotalsAsync(tenantId, fromUtc, toUtc, cancellationToken);
-        var byDay = await SalesByDayAsync(tenantId, fromUtc, toUtc, timeZone, cancellationToken);
+        var byDay = await SalesDays.ByDayAsync(_reports, tenantId, fromUtc, toUtc, timeZone, cancellationToken);
         var byItem = await _reports.ByItemAsync(tenantId, fromUtc, toUtc, cancellationToken);
         var byCashier = await _reports.ByCashierAsync(tenantId, fromUtc, toUtc, cancellationToken);
         var byPayment = await _reports.ByPaymentMethodAsync(tenantId, fromUtc, toUtc, cancellationToken);
@@ -108,7 +108,13 @@ public class SalesReportService : ISalesReportService
         return report;
     }
 
-    private async Task<Dictionary<DateOnly, (int Count, decimal Net)>> SalesByDayAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, TimeZoneInfo timeZone, CancellationToken cancellationToken)
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
+
+/// <summary>Sales per calendar day of the shop, for the report and the dashboard.</summary>
+public static class SalesDays
+{
+    public static async Task<Dictionary<DateOnly, (int Count, decimal Net)>> ByDayAsync(ISalesReportRepository _reports, Guid tenantId, DateTime fromUtc, DateTime toUtc, TimeZoneInfo timeZone, CancellationToken cancellationToken)
     {
         // A place whose clock never changes (Thailand) is a fixed distance from UTC, so the
         // database can cut the days itself. Elsewhere the offset may change inside the period,
@@ -124,6 +130,4 @@ public class SalesReportService : ISalesReportService
             .GroupBy(s => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(s.CreatedAtUtc, DateTimeKind.Utc), timeZone)))
             .ToDictionary(g => g.Key, g => (g.Count(), g.Sum(s => s.NetAmount)));
     }
-
-    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
