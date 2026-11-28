@@ -555,6 +555,32 @@ test('gives an item a picture, which the till then shows', async ({ page }) => {
   }
 })
 
+test('sells where the browser withholds crypto.randomUUID, as on a plain http address', async ({
+  page,
+}) => {
+  // A shop that opens the app by the server's address on its own network is not on HTTPS, and
+  // browsers offer crypto.randomUUID only there (and on localhost, where these tests run).
+  await page.addInitScript(() => {
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined })
+  })
+  await signIn(page)
+  expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe('undefined')
+  const item = await addItem(page, { price: '12', quantity: '4' })
+
+  await page.getByRole('link', { name: 'ขายหน้าร้าน' }).click()
+  const cart = page.getByRole('region', { name: 'ตะกร้า' })
+  const receipt = page.getByRole('dialog', { name: 'บันทึกการขายแล้ว' })
+  // Two sales: each needs an id of its own.
+  for (let sale = 0; sale < 2; sale++) {
+    await scan(page, item.barcode)
+    await expect(cart.getByText(item.name)).toBeVisible()
+    await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+    await expect(receipt.getByText(/^ORD-/)).toBeVisible()
+    await receipt.getByRole('button', { name: 'ขายรายการใหม่' }).click()
+  }
+  await expect(page.getByText(/หน้านี้เปิดไม่ได้|Unexpected Application Error/)).toHaveCount(0)
+})
+
 test('updates another open window when a sale happens', async ({ page, context }) => {
   await signIn(page)
   const item = await addItem(page, { price: '100', quantity: '6', minimumStock: '5' })

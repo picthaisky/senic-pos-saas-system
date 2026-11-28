@@ -1,3 +1,4 @@
+import { newId } from '@/lib/new-id'
 import type { Customer, LoyaltyTransaction } from '@/features/customers/types'
 import type { AuditEntry } from '@/features/audit/api'
 import type { CreateUser, ManagedUser, UpdateUser } from '@/features/users/types'
@@ -20,7 +21,7 @@ import type { MockResult, MockRoute } from './mock-api'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const round2 = (value: number) => Math.round(value * 100) / 100
-const uuid = () => crypto.randomUUID()
+const uuid = newId
 const notFound = { status: 404, data: { title: 'Not Found', status: 404 } }
 
 /** Small seeded generator so the demo history is the same on every reload. */
@@ -572,7 +573,7 @@ export const dataRoutes: MockRoute[] = [
         })
       }
       const user: ManagedUser = {
-        id: crypto.randomUUID(),
+        id: newId(),
         email,
         name: input.name.trim(),
         role: input.role,

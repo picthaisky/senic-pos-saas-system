@@ -627,5 +627,15 @@
     "save_other": "Import {{rows}} rows",
     "saveNone": "Import",
     "done": "Imported: {{created}} new, {{updated}} changed"
+  },
+  "routeError": {
+    "title": "This page could not be opened",
+    "message": "Something went wrong while showing this page. Reload it. If it keeps happening, tell the administrator the text below. The sales waiting on this device are not lost.",
+    "outdated": "A new version is available. Reload the page to use it. The sales waiting on this device are not lost.",
+    "reload": "Reload",
+    "detail": "Detail for the administrator:"
+  },
+  "layout": {
+    "notSecure": "Opened over unencrypted HTTP: you must sign in again whenever the page reloads, and selling offline, notifications and installing as an app do not work. Ask the administrator to serve the app over HTTPS."
   }
 }

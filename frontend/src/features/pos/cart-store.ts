@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { newId } from '@/lib/new-id'
 import type { InventoryItem } from '@/features/inventory/types'
 import { type BillDiscount, billTotals, type VatSettings } from '@/features/shop/pricing'
 import type { PaymentMethod } from './types'
@@ -43,7 +44,7 @@ const emptyCart = () => ({
   paymentMethod: 'Cash' as PaymentMethod,
   billDiscount: { kind: 'amount', value: 0 } as BillDiscount,
   pointsToRedeem: 0,
-  clientOrderId: crypto.randomUUID(),
+  clientOrderId: newId(),
 })
 
 export const useCartStore = create<CartState>((set, get) => ({
