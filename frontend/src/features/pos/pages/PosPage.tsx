@@ -10,6 +10,7 @@ import { toast } from '@/stores/toast'
 import { useCartStore } from '../cart-store'
 import { CartPanel } from '../components/CartPanel'
 import { findByBarcode, searchProducts, syncCatalog } from '../offline/catalog'
+import { RestoreQueueButton } from '../components/RestoreQueueButton'
 import { protectStorage } from '../offline/storage'
 
 export function PosPage() {
@@ -152,6 +153,12 @@ export function PosPage() {
             )}
           </Card>
         )}
+
+        {/* For a device that replaces a broken one: its waiting sales come from a backup file. */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+          <span>{t('offline.restore.hint')}</span>
+          <RestoreQueueButton variant="ghost" />
+        </div>
       </div>
 
       <CartPanel />

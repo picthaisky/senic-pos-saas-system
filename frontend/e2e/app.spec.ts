@@ -194,7 +194,40 @@ test('keeps selling while offline and sends the sale when the connection returns
   const file = await download
   expect(file.suggestedFilename()).toMatch(/^offline-sales-.*.csv$/)
   expect(readFileSync(await file.path(), 'utf8')).toContain(item.name)
+  // ... and as a backup another device could take over.
+  const backupDownload = page.waitForEvent('download')
+  await queue.getByRole('button', { name: 'บันทึกไฟล์สำรอง' }).click()
+  const backup = await backupDownload
+  expect(backup.suggestedFilename()).toMatch(/^offline-sales-backup-.*\.json$/)
+  const backupFile = readFileSync(await backup.path())
   await shot(page, '06b-offline-queue')
+
+  // The device "breaks": its waiting sale is gone. Restoring the backup brings it back.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('senic-pos')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const clear = open.result
+            .transaction('orderQueue', 'readwrite')
+            .objectStore('orderQueue')
+            .clear()
+          clear.onsuccess = () => resolve()
+          clear.onerror = () => reject(clear.error)
+        }
+      }),
+  )
+  await queue
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: backupFile })
+  await expect(page.getByText(/นำเข้า 1 รายการขายแล้ว/)).toBeVisible()
+  await expect(queue.getByText(item.name)).toBeVisible()
+  // The same file again changes nothing.
+  await queue
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: backupFile })
+  await expect(page.getByText(/เครื่องนี้มีรายการขายในไฟล์ครบแล้ว/)).toBeVisible()
   await page.keyboard.press('Escape')
 
   // ... signing out asks first ...

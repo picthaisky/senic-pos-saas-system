@@ -7,6 +7,7 @@ import { useNetworkStore } from '@/stores/network'
 import { toast } from '@/stores/toast'
 import type { QueuedOrder } from '../offline/db'
 import { refusalOf } from '../offline/db'
+import { backupQueue } from '../offline/backup'
 import { exportQueue, isStale, STALE_AFTER_HOURS } from '../offline/export'
 import {
   discardOrder,
@@ -16,6 +17,7 @@ import {
   useOrderQueue,
 } from '../offline/queue'
 import { useStorageProtection } from '../offline/storage'
+import { RestoreQueueButton } from './RestoreQueueButton'
 
 /**
  * Topbar button showing how many sales are waiting to be sent. Hidden while the queue is
@@ -151,6 +153,27 @@ export function OfflineQueueButton() {
             </ul>
           </>
         )}
+
+        {/* A copy another device can take over, and the way to take one over. One file per
+            button: a browser may refuse a second download from a single click. */}
+        <section
+          aria-label={t('offline.backup.title')}
+          className="mt-4 flex flex-col gap-2 border-t border-border pt-4"
+        >
+          <h3 className="text-sm font-semibold">{t('offline.backup.title')}</h3>
+          <p className="text-sm text-muted">{t('offline.backup.hint')}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              disabled={orders.length === 0}
+              onClick={() => backupQueue(orders)}
+            >
+              <Download className="size-5" />
+              {t('offline.backup.save')}
+            </Button>
+            <RestoreQueueButton />
+          </div>
+        </section>
       </Modal>
 
       <ConfirmDialog

@@ -475,7 +475,7 @@
     "discardConfirm": "This sale will not be recorded anywhere and cannot be recovered. Discard it?",
     "catalogSyncedAt": "Product data last updated {{time}}",
     "catalogNeverSynced": "This device has never downloaded the product list. Open the till once while online first.",
-    "exportFile": "Export to file",
+    "exportFile": "Export to a file",
     "staleWarning": "Some sales have been waiting for more than {{hours}} hours. Connect to the internet to send them, or export them to a file first.",
     "staleToast_one": "{{count}} sale has been waiting on this device for more than a day. Please check.",
     "staleToast_other": "{{count}} sales have been waiting on this device for more than a day. Please check.",
@@ -493,6 +493,20 @@
       "billTotal": "Bill total (estimate)",
       "payment": "Payment",
       "reason": "Why it was not accepted"
+    },
+    "restore": {
+      "open": "Restore a backup file",
+      "hint": "Did the other device break with sales still waiting? Restore the backup file it exported and send them from here.",
+      "added_one": "{{count}} sale restored. It will be sent when online.",
+      "added_other": "{{count}} sales restored. They will be sent when online.",
+      "nothingNew": "This device already has every sale in the file ({{sales}})",
+      "unreadable": "This is not a backup of waiting sales. Use the .json file from the export button.",
+      "otherShop": "This file belongs to another shop and cannot be restored here"
+    },
+    "backup": {
+      "title": "Backup to send from another device",
+      "hint": "If this device breaks with sales still waiting, the backup file can be opened on another device of the shop to send them. A sale that was already sent is not sold again.",
+      "save": "Save a backup file"
     }
   },
   "pwa": {
