@@ -65,4 +65,40 @@ public static class PlatformCalls
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<EntitlementDto>(ApiFactory.Json))!;
     }
+
+    /// <summary>
+    /// An announcement as the platform sends it. By default it started an hour ago, has no end
+    /// and is for every tenant.
+    /// </summary>
+    public static object Announcement(
+        Guid id,
+        long version = 1,
+        string title = "Maintenance tonight",
+        string message = "The system will be down from 01:00 to 02:00.",
+        string severity = "Info",
+        DateTime? startsAt = null,
+        DateTime? endsAt = null,
+        string[]? planCodes = null,
+        Guid[]? tenantIds = null) => new
+        {
+            id,
+            version,
+            title,
+            message,
+            severity,
+            startsAt = startsAt ?? DateTime.UtcNow.AddHours(-1),
+            endsAt,
+            audience = new { planCodes = planCodes ?? [], tenantIds = tenantIds ?? [] }
+        };
+
+    public static Task<HttpResponseMessage> SendAnnouncementAsync(this HttpClient platform, Guid id, object announcement) =>
+        platform.PutAsJsonAsync($"{V1}/announcements/{id}", announcement);
+
+    /// <summary>Puts the announcement and checks it was accepted; returns the one now held.</summary>
+    public static async Task<AnnouncementDto> PutAnnouncementAsync(this HttpClient platform, Guid id, object announcement)
+    {
+        var response = await platform.SendAnnouncementAsync(id, announcement);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<AnnouncementDto>(ApiFactory.Json))!;
+    }
 }

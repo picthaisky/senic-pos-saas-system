@@ -668,5 +668,14 @@
   },
   "layout": {
     "notSecure": "Opened over unencrypted HTTP: you must sign in again whenever the page reloads, and selling offline, notifications and installing as an app do not work. Ask the administrator to serve the app over HTTPS."
+  },
+  "announcements": {
+    "label": "Announcements from your service provider",
+    "dismiss": "Dismiss “{{title}}”",
+    "severity": {
+      "Info": "Information",
+      "Warning": "Warning",
+      "Critical": "Critical"
+    }
   }
 }

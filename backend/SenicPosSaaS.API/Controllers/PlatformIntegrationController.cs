@@ -24,11 +24,13 @@ namespace SenicPosSaaS.API.Controllers;
 public class PlatformIntegrationController : ControllerBase
 {
     private readonly IPlatformTenantService _tenants;
+    private readonly IPlatformAnnouncementService _announcements;
     private readonly ILogger<PlatformIntegrationController> _logger;
 
-    public PlatformIntegrationController(IPlatformTenantService tenants, ILogger<PlatformIntegrationController> logger)
+    public PlatformIntegrationController(IPlatformTenantService tenants, IPlatformAnnouncementService announcements, ILogger<PlatformIntegrationController> logger)
     {
         _tenants = tenants;
+        _announcements = announcements;
         _logger = logger;
     }
 
@@ -43,7 +45,8 @@ public class PlatformIntegrationController : ControllerBase
         LimitKeys = PlatformCatalog.LimitKeys.Select(k => new KeyLabelDto(k.Key, k.Label)).ToList(),
         FeatureKeys = PlatformCatalog.FeatureKeys.Select(k => new KeyLabelDto(k.Key, k.Label)).ToList(),
         SupportsImpersonation = false,
-        OwnerLoginScope = PlatformCatalog.OwnerLoginScope
+        OwnerLoginScope = PlatformCatalog.OwnerLoginScope,
+        SupportsAnnouncements = true
     });
 
     [HttpGet("tenants")]
@@ -90,6 +93,36 @@ public class PlatformIntegrationController : ControllerBase
     {
         var usage = await _tenants.GetUsageAsync(tenantId, cancellationToken);
         return usage == null ? TenantNotFound(tenantId) : Ok(usage);
+    }
+
+    /// <summary>Every announcement the platform has put here (only those: the platform's own list, for reconciliation).</summary>
+    [HttpGet("announcements")]
+    public async Task<ActionResult<AnnouncementListDto>> ListAnnouncements(CancellationToken cancellationToken) =>
+        Ok(new AnnouncementListDto { Items = await _announcements.ListAsync(cancellationToken) });
+
+    /// <summary>
+    /// Creates or replaces an announcement. The highest version is kept; a lower or equal one
+    /// changes nothing, and the answer is always the announcement now held.
+    /// </summary>
+    [HttpPut("announcements/{announcementId:guid}")]
+    public async Task<ActionResult<AnnouncementDto>> PutAnnouncement(Guid announcementId, [FromBody] AnnouncementDto dto, CancellationToken cancellationToken)
+    {
+        if (announcementId == Guid.Empty)
+            return this.CodedProblem(StatusCodes.Status400BadRequest, PlatformErrorCodes.InvalidRequest, "The announcement id must not be the empty GUID.");
+        if (dto.Id != announcementId)
+            return this.CodedProblem(StatusCodes.Status400BadRequest, PlatformErrorCodes.InvalidRequest, "The id in the body must be the id in the path.");
+
+        var held = await _announcements.PutAsync(announcementId, dto, Actor, cancellationToken);
+        _logger.LogInformation("Announcement {AnnouncementId}: version {Sent} sent for {Actor}, version {Held} held", announcementId, dto.Version, Actor, held.Version);
+        return Ok(held);
+    }
+
+    /// <summary>Withdraws an announcement. Idempotent: an id that is not held also answers 204.</summary>
+    [HttpDelete("announcements/{announcementId:guid}")]
+    public async Task<IActionResult> DeleteAnnouncement(Guid announcementId, CancellationToken cancellationToken)
+    {
+        await _announcements.DeleteAsync(announcementId, Actor, cancellationToken);
+        return NoContent();
     }
 
     /// <summary>

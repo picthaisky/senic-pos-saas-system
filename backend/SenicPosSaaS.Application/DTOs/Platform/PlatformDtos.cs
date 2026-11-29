@@ -18,6 +18,8 @@ public class CapabilitiesDto
     public bool SupportsImpersonation { get; set; }
     /// <summary>"global" or "tenant": whether signing in also needs the tenant id.</summary>
     public string OwnerLoginScope { get; set; } = string.Empty;
+    /// <summary>True: /announcements is implemented.</summary>
+    public bool SupportsAnnouncements { get; set; }
 }
 
 public class TenantOwnerDto
@@ -101,6 +103,62 @@ public class UsageDto
 {
     public DateTime AsOf { get; set; }
     public Dictionary<string, int> Metrics { get; set; } = [];
+}
+
+/// <summary>Both the body of PUT /announcements/{id} and how a held announcement is reported.</summary>
+public class AnnouncementDto
+{
+    /// <summary>Must be the id in the path.</summary>
+    [Required]
+    public Guid? Id { get; set; }
+
+    [Range(1, long.MaxValue)]
+    public long Version { get; set; }
+
+    // The contract asks only for minLength 1: null and "" are refused (an omitted field stays ""),
+    // text of only spaces or line breaks is valid. [Required] alone would refuse that too.
+    [Required(AllowEmptyStrings = true), StringLength(200, MinimumLength = 1)]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Plain text, line breaks kept.</summary>
+    [Required(AllowEmptyStrings = true), StringLength(2000, MinimumLength = 1)]
+    public string Message { get; set; } = string.Empty;
+
+    // EnumDataType: the JSON converter also accepts numbers, and any number at all.
+    [Required, EnumDataType(typeof(AnnouncementSeverity))]
+    public AnnouncementSeverity? Severity { get; set; }
+
+    [Required]
+    public DateTime? StartsAt { get; set; }
+
+    /// <summary>Exclusive; null means until withdrawn.</summary>
+    public DateTime? EndsAt { get; set; }
+
+    [Required]
+    public AnnouncementAudienceDto? Audience { get; set; }
+}
+
+/// <summary>Both lists empty: every tenant. Otherwise a tenant listed by id, or on a listed plan.</summary>
+public class AnnouncementAudienceDto : IValidatableObject
+{
+    public const int MaxPlanCodeLength = 50;
+
+    [Required, MaxLength(100)]
+    public List<string>? PlanCodes { get; set; }
+
+    [Required, MaxLength(1000)]
+    public List<Guid>? TenantIds { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (PlanCodes != null && PlanCodes.Any(code => code is null || code.Length > MaxPlanCodeLength))
+            yield return new ValidationResult($"Every plan code must be a string of at most {MaxPlanCodeLength} characters.", [nameof(PlanCodes)]);
+    }
+}
+
+public class AnnouncementListDto
+{
+    public List<AnnouncementDto> Items { get; set; } = [];
 }
 
 public class ImpersonationRequestDto

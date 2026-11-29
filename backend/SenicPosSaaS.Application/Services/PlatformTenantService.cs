@@ -362,7 +362,7 @@ public class PlatformTenantService : IPlatformTenantService
     /// Times are stored and reported in UTC. One that arrives with an offset is converted; one
     /// with neither "Z" nor an offset is taken as UTC, as the contract says times are.
     /// </summary>
-    private static DateTime? AsUtc(DateTime? value) => value switch
+    internal static DateTime? AsUtc(DateTime? value) => value switch
     {
         null => null,
         { Kind: DateTimeKind.Local } time => time.ToUniversalTime(),

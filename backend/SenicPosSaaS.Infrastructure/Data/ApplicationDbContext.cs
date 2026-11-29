@@ -30,6 +30,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<TenantEntitlement> TenantEntitlements => Set<TenantEntitlement>();
+    /// <summary>What the tenants platform announces; no tenant filter, it spans tenants.</summary>
+    public DbSet<PlatformAnnouncement> PlatformAnnouncements => Set<PlatformAnnouncement>();
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<LoyaltyTransaction> LoyaltyTransactions => Set<LoyaltyTransaction>();
@@ -244,6 +246,23 @@ public class ApplicationDbContext : DbContext
                 .WithOne()
                 .HasForeignKey<TenantEntitlement>(e => e.TenantId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Announcements of the tenants platform. The id is the platform's, never generated.
+        modelBuilder.Entity<PlatformAnnouncement>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            // Two bodies at once: the second must re-read and compare versions again.
+            entity.Property(e => e.Version).IsConcurrencyToken();
+            entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Message).HasMaxLength(2000).IsRequired();
+            // Stored as text so the table can be read without knowing the enum's numbers.
+            entity.Property(e => e.Severity).HasConversion<string>().HasMaxLength(20);
+            entity.Property(e => e.PlanCodes).HasColumnType("jsonb").IsRequired();
+            entity.Property(e => e.TenantIds).HasColumnType("jsonb").IsRequired();
+            // What a shop's request reads: the announcements whose time has come.
+            entity.HasIndex(e => e.StartsAt);
         });
 
         // Configure Subscription entity (legacy, see the entity)

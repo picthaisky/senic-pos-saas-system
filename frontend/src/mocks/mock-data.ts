@@ -14,6 +14,7 @@ import { useAuthStore } from '@/stores/auth'
 import { DEFAULT_SHOP_SETTINGS, type ShopSettings } from '@/features/shop/api'
 import { billTotals, lineSubtotal, pointsDiscountOf, pointsFor } from '@/features/shop/pricing'
 import type { Subscription } from '@/features/subscription/api'
+import type { Announcement } from '@/features/announcements/api'
 import type { MockResult, MockRoute } from './mock-api'
 
 // In-memory stand-in for the contract endpoints the backend does not serve yet
@@ -129,6 +130,9 @@ export const mockSubscription: { current: Subscription | null } = {
     enforced: false,
   },
 }
+
+/** What the platform announces to the shop now. Tests replace `current`; none by default. */
+export const mockAnnouncements: { current: Announcement[] } = { current: [] }
 
 /**
  * Like the API: with `page` in the query the answer is one page, sorted as asked; without
@@ -1019,6 +1023,9 @@ export const dataRoutes: MockRoute[] = [
     '/subscriptions/current',
     () => (mockSubscription.current ? { status: 200, data: mockSubscription.current } : notFound),
   ],
+
+  // Announcements of the tenants platform
+  ['GET', '/announcements', () => ({ status: 200, data: [...mockAnnouncements.current] })],
 
   // Reports
   [

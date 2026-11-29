@@ -492,6 +492,7 @@ Frontend เปลี่ยนมาใช้ชื่อ field ของ backen
 | Method | Path                         | Role        | สถานะ                                             |
 | ------ | ---------------------------- | ----------- | ------------------------------------------------- |
 | GET    | `/api/subscriptions/current` | ทุก role     | ✅ แพ็กเกจของร้านตัวเอง อ่านอย่างเดียว                  |
+| GET    | `/api/announcements`         | ทุก role     | ✅ ประกาศจากผู้ให้บริการที่ร้านตัวเองเห็นตอนนี้ (ด้านล่าง)     |
 | GET    | `/health`                    | ไม่ต้อง login | ✅ ตัวแอปทำงาน (liveness) และบอก `version`         |
 | GET    | `/health/ready`              | ไม่ต้อง login | ✅ ต่อฐานข้อมูลได้ ถ้าไม่ได้ตอบ `503` ใช้ตัวนี้กับระบบเฝ้าระวัง |
 
@@ -538,15 +539,18 @@ Frontend ซ่อนปุ่มและเมนูของ feature ที�
 สัญญาอยู่ที่ `senic-tenants-platform/contracts/product-integration.v1.yaml` และกฎการเข้าถึงที่ `docs/integration-security.md` ของ repo นั้น
 Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อยู่ใน Swagger และไม่ใช้ JWT
 
-| Method | Path                          | คำอธิบาย                                                                                                                              |
-| ------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| GET    | `/capabilities`               | `product` = `pos`, `ownerLoginField` = `email`, `ownerLoginScope` = `tenant`, limit/feature ด้านบน, `supportsImpersonation` = `false` |
-| GET    | `/tenants?page=&pageSize=`    | ร้านทั้งหมด (เก่าไปใหม่) พร้อม entitlement                                                                                                 |
-| GET    | `/tenants/{id}`               | ร้านเดียว, `404` `tenant_not_found`                                                                                                    |
-| PUT    | `/tenants/{id}`               | สร้าง (`201`: ร้าน, ShopSettings, ผู้ใช้ Owner ใน transaction เดียว) หรือแก้เฉพาะข้อมูลร้าน (`200`) ส่งซ้ำได้ผลเท่าเดิม                              |
-| PUT    | `/tenants/{id}/entitlement`   | เก็บเมื่อ `version` สูงกว่าที่มี และตอบ entitlement ที่ใช้อยู่เสมอ (`200`)                                                                        |
-| GET    | `/tenants/{id}/usage`         | `metrics`: `max_users` (ผู้ใช้ที่ใช้งานอยู่), `max_products` (สินค้า)                                                                          |
-| POST   | `/tenants/{id}/impersonation` | `501` `impersonation_not_supported`                                                                                                  |
+| Method | Path                          | คำอธิบาย                                                                                                                                                                |
+| ------ | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/capabilities`               | `product` = `pos`, `ownerLoginField` = `email`, `ownerLoginScope` = `tenant`, limit/feature ด้านบน, `supportsImpersonation` = `false`, `supportsAnnouncements` = `true` |
+| GET    | `/tenants?page=&pageSize=`    | ร้านทั้งหมด (เก่าไปใหม่) พร้อม entitlement                                                                                                                                   |
+| GET    | `/tenants/{id}`               | ร้านเดียว, `404` `tenant_not_found`                                                                                                                                      |
+| PUT    | `/tenants/{id}`               | สร้าง (`201`: ร้าน, ShopSettings, ผู้ใช้ Owner ใน transaction เดียว) หรือแก้เฉพาะข้อมูลร้าน (`200`) ส่งซ้ำได้ผลเท่าเดิม                                                                |
+| PUT    | `/tenants/{id}/entitlement`   | เก็บเมื่อ `version` สูงกว่าที่มี และตอบ entitlement ที่ใช้อยู่เสมอ (`200`)                                                                                                          |
+| GET    | `/tenants/{id}/usage`         | `metrics`: `max_users` (ผู้ใช้ที่ใช้งานอยู่), `max_products` (สินค้า)                                                                                                            |
+| POST   | `/tenants/{id}/impersonation` | `501` `impersonation_not_supported`                                                                                                                                    |
+| GET    | `/announcements`              | `{ "items": [...] }` ประกาศทั้งหมดที่ platform ส่งมาและยังไม่ถอน (รวมที่ยังไม่ถึงเวลาหรือหมดเวลาแล้ว)                                                                                |
+| PUT    | `/announcements/{id}`         | เก็บเมื่อ `version` สูงกว่าที่มี (หรือยังไม่มี) และตอบประกาศที่ถืออยู่เสมอ (`200`) `id` ใน body ต้องตรงกับใน path                                                                         |
+| DELETE | `/announcements/{id}`         | ถอนประกาศ `204` เสมอ รวมถึง id ที่ไม่มี                                                                                                                                     |
 
 - ตอบเฉพาะบน internal port (`PlatformIntegration:InternalPort`, ค่าเริ่มต้น `8081`) จากที่อยู่ใน `AllowedNetworks` (ดูจาก TCP peer จริง ไม่ใช่ `X-Forwarded-For`) ไม่ผ่านข้อใด → `404` เหมือน path ที่ไม่มี
 - `X-Platform-Key` ต้องตรงกับ SHA-256 (hex ตัวเล็ก) ตัวใดตัวหนึ่งใน `KeyHashes` ไม่เช่นนั้น `401` `invalid_platform_key` ถ้าไม่ได้ตั้ง hash เลย ทุก request ได้ `404`
@@ -554,6 +558,35 @@ Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อย�
 - การเขียนบันทึกลง audit log ของร้านพร้อม `X-Platform-Actor` (ในคำตอบของ `GET /api/audit-logs` เป็น `byPlatform: true` และ `userId` ว่าง)
 - `owner.email` ซ้ำกับผู้ใช้ของร้านอื่นได้ (อีเมลไม่ซ้ำเฉพาะในร้านเดียวกัน) จึงไม่มีกรณี `409 owner_login_taken` ผู้ใช้ login ด้วยรหัสร้าน (tenant id) + อีเมล
   capabilities จึงตอบ `ownerLoginScope: "tenant"` เพื่อให้ platform แสดง tenant id ให้เจ้าของร้าน
+
+### ประกาศจากผู้ให้บริการ ✅
+
+ประกาศมาจาก senic-tenants-platform เท่านั้น (POS ไม่มีประกาศของตัวเอง) เก็บในตาราง `PlatformAnnouncements` และไม่มี endpoint ใดใน `/api` ที่เขียนได้
+
+- **body ของ PUT** ตาม schema `Announcement` ของสัญญา: `title` 1–200 ตัวอักษร, `message` 1–2000 (ช่องว่างหรือขึ้นบรรทัดล้วนก็นับ ไม่ตัดออก), `severity` = `Info` | `Warning` | `Critical`,
+  `audience.planCodes` ไม่เกิน 100 รายการ (รายการละไม่เกิน 50), `audience.tenantIds` ไม่เกิน 1000 ไม่ตรง → `400` `invalid_request`
+  เวลาเก็บเป็น UTC ละเอียดถึง microsecond ข้อความเก็บตามที่ได้รับทุกตัวอักษร
+- **ใครเห็น:** ทั้งสองรายการว่าง = ทุกร้าน ไม่เช่นนั้นร้านที่ id อยู่ใน `tenantIds` หรือ `planCode` ของ entitlement ปัจจุบันอยู่ใน `planCodes` (ร้านที่ยังไม่มี entitlement จับคู่ได้ด้วย id เท่านั้น)
+- **เมื่อไร:** `startsAt <= ตอนนี้ < endsAt` (`endsAt` เป็น `null` = จนกว่าจะถอน)
+- การสร้าง แก้ และถอน ถูกบันทึกใน audit log พร้อม `X-Platform-Actor` (`entityType` = `PlatformAnnouncement`) ด้วย tenant id ว่าง (`Guid.Empty`) เพราะไม่ใช่ของร้านใด จึงไม่อยู่ในประวัติของร้านไหน
+
+```jsonc
+// GET /api/announcements  ร้านมาจาก access token เสมอ เรียงจากรุนแรงมากไปน้อย แล้วใหม่ไปเก่า ไม่มี audience ในคำตอบ
+[
+  {
+    "id": "guid",
+    "version": 3, // เพิ่มทุกครั้งที่ platform แก้
+    "title": "ปิดปรับปรุงระบบคืนนี้",
+    "message": "ระบบจะปิดตั้งแต่ 01:00\nถึง 02:00", // plain text ขึ้นบรรทัดใหม่ได้ ห้ามแสดงเป็น HTML
+    "severity": "Warning",
+    "startsAt": "2026-11-29T12:00:00Z",
+    "endsAt": null,
+  },
+]
+```
+
+Frontend แสดงเป็นแถบเหนือทุกหน้า เป็นข้อความล้วน (`white-space: pre-line`) ผู้ใช้ปิดแต่ละประกาศได้ และเครื่องจำไว้ใน `localStorage` ต่อผู้ใช้ตาม id และ `version` ประกาศที่ถูกแก้จึงแสดงอีกครั้ง
+แถบตรวจ `startsAt`/`endsAt` ซ้ำด้วยนาฬิกาของเครื่อง ประกาศที่ถึง `endsAt` จึงหายตรงเวลา แม้ยังไม่ได้ดึงรายการใหม่หรือเครื่องออฟไลน์อยู่
 
 ### ประวัติการแก้ไข (Audit trail) ✅
 

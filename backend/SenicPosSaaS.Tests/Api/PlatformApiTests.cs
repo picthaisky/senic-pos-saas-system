@@ -56,6 +56,7 @@ public class PlatformApiTests : IClassFixture<ApiFactory>
         // which nobody can sign in here (an email is unique only within its tenant).
         capabilities.GetProperty("ownerLoginScope").GetString().Should().Be("tenant");
         capabilities.GetProperty("supportsImpersonation").GetBoolean().Should().BeFalse();
+        capabilities.GetProperty("supportsAnnouncements").GetBoolean().Should().BeTrue();
         capabilities.GetProperty("limitKeys").EnumerateArray().Select(k => k.GetProperty("key").GetString())
             .Should().Equal("max_users", "max_products");
         capabilities.GetProperty("featureKeys").EnumerateArray().Select(k => k.GetProperty("key").GetString())

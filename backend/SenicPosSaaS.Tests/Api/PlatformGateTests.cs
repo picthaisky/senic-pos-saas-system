@@ -216,6 +216,9 @@ public class PlatformGateOffTests : IClassFixture<PlatformGateOffTests.Factory>
 
         (await caller.GetAsync($"{PlatformCalls.V1}/capabilities")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await caller.GetAsync($"{PlatformCalls.V1}/tenants")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await caller.GetAsync($"{PlatformCalls.V1}/announcements")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var id = Guid.NewGuid();
+        (await caller.SendAnnouncementAsync(id, PlatformCalls.Announcement(id))).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
