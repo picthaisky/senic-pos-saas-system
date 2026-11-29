@@ -79,6 +79,7 @@ public class PlatformApiTests : IClassFixture<ApiFactory>
         state.Phone.Should().Be("02-000-0000");
         state.Address.Should().Be("1 Test Road");
         state.CreatedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+        (state.CreatedAt.Ticks % 10).Should().Be(0, "the answer must carry what the database will read back, to the microsecond");
         state.Entitlement.Should().BeNull("a new tenant has no entitlement until one is pushed");
         (await response.Content.ReadAsStringAsync()).Should().NotContain("password", "nothing about the owner comes back");
 

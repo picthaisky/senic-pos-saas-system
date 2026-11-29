@@ -131,7 +131,10 @@ public class PlatformTenantService : IPlatformTenantService
         var email = NullIfBlank(dto.Email);
         var phone = NullIfBlank(dto.Phone);
         var address = NullIfBlank(dto.Address);
-        var now = DateTime.UtcNow;
+        // PostgreSQL keeps microseconds. Cut the rest now, so the 201 answer carries exactly the
+        // createdAt every later answer reads back (the contract says repeats answer the same body).
+        var utcNow = DateTime.UtcNow;
+        var now = new DateTime(utcNow.Ticks - utcNow.Ticks % 10, DateTimeKind.Utc);
 
         var tenant = await _tenants.GetByIdAsync(tenantId, cancellationToken);
         if (tenant != null)
