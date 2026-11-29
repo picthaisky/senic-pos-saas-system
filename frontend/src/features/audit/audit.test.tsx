@@ -35,6 +35,40 @@ describe('change history page', () => {
     expect(rowOf('ลูกค้า เก่า').getByText(t('audit.unknownUser'))).toBeInTheDocument()
   })
 
+  it('shows a change of the plan by the service provider in plain words', async () => {
+    renderApp('/audit')
+    await screen.findByText('ข้าวสาร 1 กก.')
+
+    const plan = rowOf('Pro')
+    // Not a deleted user: the provider did it.
+    expect(plan.getByText(t('audit.byPlatform'))).toBeInTheDocument()
+    expect(plan.queryByText(t('audit.unknownUser'))).not.toBeInTheDocument()
+    expect(plan.getByText(t('audit.types.TenantEntitlement'))).toBeInTheDocument()
+
+    // The plan's status, not a bill's, and in words.
+    const status = within(
+      plan.getByText(t('audit.fieldsOf.TenantEntitlement.status')).closest('li')!,
+    )
+    expect(status.getByText(t('subscription.statuses.Trial'))).toBeInTheDocument()
+    expect(status.getByText(t('subscription.statuses.Active'))).toBeInTheDocument()
+
+    // Limits and features by name, not as the JSON the API recorded.
+    expect(
+      plan.getByText(
+        `${t('subscription.limitNames.max_users')} 10, ${t('subscription.limitNames.max_products')} ${t('audit.noLimit')}`,
+      ),
+    ).toBeInTheDocument()
+    expect(plan.getByText(t('subscription.featureNames.audit_log'))).toBeInTheDocument()
+    expect(plan.queryByText(/max_users|audit_log/)).not.toBeInTheDocument()
+
+    // Its changes can be found by their kind.
+    fireEvent.change(screen.getByLabelText(t('audit.filterType')), {
+      target: { value: 'TenantEntitlement' },
+    })
+    await vi.waitFor(() => expect(screen.queryByText('ข้าวสาร 1 กก.')).not.toBeInTheDocument())
+    expect(screen.getByText('Pro')).toBeInTheDocument()
+  })
+
   it('filters by the kind of record', async () => {
     renderApp('/audit')
     await screen.findByText('ข้าวสาร 1 กก.')

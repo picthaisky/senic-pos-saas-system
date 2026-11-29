@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using SenicPosSaaS.Infrastructure.Data;
 using Testcontainers.PostgreSql;
@@ -43,4 +44,11 @@ public class PostgresApiFactory : ApiFactory, IAsyncLifetime
         await base.DisposeAsync();
         await _postgres.DisposeAsync();
     }
+}
+
+/// <summary>PostgreSQL with plans enforced (PlatformIntegration:EnforceEntitlements).</summary>
+public class EnforcedPostgresApiFactory : PostgresApiFactory
+{
+    protected override void ConfigureSettings(IWebHostBuilder builder) =>
+        builder.UseSetting("PlatformIntegration:EnforceEntitlements", "true");
 }

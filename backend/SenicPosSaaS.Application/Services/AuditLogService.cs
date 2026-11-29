@@ -12,6 +12,11 @@ public class AuditLogDto
     public Guid UserId { get; set; }
     /// <summary>The user's current name; null if the account no longer exists.</summary>
     public string? UserName { get; set; }
+    /// <summary>
+    /// True when the change came from the tenants platform (the shop's plan or registered
+    /// profile), not from a user of the shop; <see cref="UserId"/> is then empty.
+    /// </summary>
+    public bool ByPlatform { get; set; }
     public AuditAction Action { get; set; }
     public string EntityType { get; set; } = string.Empty;
     public Guid EntityId { get; set; }
@@ -68,6 +73,8 @@ public class AuditLogService : IAuditLogService
                 CreatedAt = a.CreatedAt,
                 UserId = a.UserId,
                 UserName = names.GetValueOrDefault(a.UserId),
+                // Who it was at the platform stays in the database; the shop is not told.
+                ByPlatform = a.Actor != null,
                 Action = a.Action,
                 EntityType = a.EntityType,
                 EntityId = a.EntityId,

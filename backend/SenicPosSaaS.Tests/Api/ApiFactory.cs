@@ -3,10 +3,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using SenicPosSaaS.API.Platform;
 using SenicPosSaaS.Application.DTOs.Auth;
 using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Domain.Entities;
@@ -14,6 +16,30 @@ using SenicPosSaaS.Domain.Enums;
 using SenicPosSaaS.Infrastructure.Data;
 
 namespace SenicPosSaaS.Tests.Api;
+
+/// <summary>
+/// Stands in for the socket in tests: a request says in two headers which port it arrived on
+/// and from which address. Without them it is an ordinary request on the public port from
+/// somewhere on the internet. Only the test host registers this; the API reads the real socket.
+/// </summary>
+public class TestConnectionInfo : IPlatformConnectionInfo
+{
+    public const string PortHeader = "X-Test-Local-Port";
+    public const string AddressHeader = "X-Test-Remote-Address";
+
+    public int LocalPort(HttpContext context) =>
+        int.TryParse(context.Request.Headers[PortHeader], out var port) ? port : ApiFactory.PublicPort;
+
+    public System.Net.IPAddress? RemoteAddress(HttpContext context) =>
+        System.Net.IPAddress.TryParse(context.Request.Headers[AddressHeader], out var address) ? address : System.Net.IPAddress.Parse("203.0.113.7");
+}
+
+/// <summary>The same API with plans enforced (PlatformIntegration:EnforceEntitlements).</summary>
+public class EnforcedApiFactory : ApiFactory
+{
+    protected override void ConfigureSettings(IWebHostBuilder builder) =>
+        builder.UseSetting("PlatformIntegration:EnforceEntitlements", "true");
+}
 
 /// <summary>
 /// Hosts the real API (routing, authentication, authorization, JSON settings, error handling)
@@ -25,6 +51,14 @@ public class ApiFactory : WebApplicationFactory<Program>
     public static readonly Guid TenantA = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     public static readonly Guid TenantB = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     public const string Password = "Test-Pass-1234";
+
+    // How the tenants platform reaches the integration API in these tests.
+    public const int InternalPort = 8081;
+    public const int PublicPort = 8080;
+    public const string PlatformAddress = "172.30.0.10";
+    public const string PlatformKey = "Zm9yLXRlc3RzLW9ubHktbm90LWEtcmVhbC1rZXktMDAwMQ";
+    /// <summary>A second accepted key, as during a rotation.</summary>
+    public const string PreviousPlatformKey = "Zm9yLXRlc3RzLW9ubHktbm90LWEtcmVhbC1rZXktMDAwMA";
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -60,6 +94,11 @@ public class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Jwt:Key", "integration-test-signing-key-0123456789abcdef");
         builder.UseSetting("LoginProtection:RequestsPerMinutePerIp", "100000");
         builder.UseSetting("Storage:Path", UploadsPath);
+        // Only the hashes are configured, as in production.
+        builder.UseSetting("PlatformIntegration:InternalPort", InternalPort.ToString());
+        builder.UseSetting("PlatformIntegration:AllowedNetworks:0", $"{PlatformAddress}/32");
+        builder.UseSetting("PlatformIntegration:KeyHashes:0", PlatformAccess.HashKey(PlatformKey));
+        builder.UseSetting("PlatformIntegration:KeyHashes:1", PlatformAccess.HashKey(PreviousPlatformKey));
         ConfigureSettings(builder);
 
         builder.ConfigureServices(services =>
@@ -78,8 +117,19 @@ public class ApiFactory : WebApplicationFactory<Program>
             foreach (var descriptor in services.Where(d => d.ServiceType == typeof(IPushSender)).ToList())
                 services.Remove(descriptor);
             services.AddSingleton<IPushSender>(Push);
+
+            // The test server has no ports and no addresses: each request says where it "arrived".
+            if (!UseRealConnectionInfo)
+            {
+                foreach (var descriptor in services.Where(d => d.ServiceType == typeof(IPlatformConnectionInfo)).ToList())
+                    services.Remove(descriptor);
+                services.AddSingleton<IPlatformConnectionInfo, TestConnectionInfo>();
+            }
         });
     }
+
+    /// <summary>True for a factory that listens on real sockets, where the API can look for itself.</summary>
+    protected virtual bool UseRealConnectionInfo => false;
 
     /// <summary>Extra configuration for a specialised factory.</summary>
     protected virtual void ConfigureSettings(IWebHostBuilder builder)
@@ -167,6 +217,43 @@ public class ApiFactory : WebApplicationFactory<Program>
         var quantity = 0;
         await WithDbAsync(async db => quantity = (await db.InventoryItems.SingleAsync(i => i.Id == itemId)).Quantity);
         return quantity;
+    }
+
+    public async Task<User> AddUserAsync(Guid tenantId, string email, UserRole role, bool isActive = true)
+    {
+        User? user = null;
+        await WithDbAsync(async db =>
+        {
+            using var scope = Services.CreateScope();
+            user = new User
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                Email = email,
+                Name = email.Split('@')[0],
+                PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher>().Hash(Password),
+                Role = role,
+                IsActive = isActive,
+                CreatedAt = DateTime.UtcNow
+            };
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+        });
+        return user!;
+    }
+
+    /// <summary>
+    /// A client that calls like the tenants platform: on the internal port, from the allowed
+    /// address, with the service key. Each argument can be changed to fail one check.
+    /// </summary>
+    public async Task<HttpClient> PlatformAsync(string? key = PlatformKey, int port = InternalPort, string address = PlatformAddress, string? actor = "admin@platform.test")
+    {
+        var client = await AnonymousAsync();
+        client.DefaultRequestHeaders.Add(TestConnectionInfo.PortHeader, port.ToString());
+        client.DefaultRequestHeaders.Add(TestConnectionInfo.AddressHeader, address);
+        if (key != null) client.DefaultRequestHeaders.Add("X-Platform-Key", key);
+        if (actor != null) client.DefaultRequestHeaders.Add("X-Platform-Actor", actor);
+        return client;
     }
 
     /// <summary>A client that is not signed in. It keeps cookies, like a browser.</summary>

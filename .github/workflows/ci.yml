@@ -61,8 +61,10 @@ jobs:
         with:
           node-version: 24
 
-      - name: Test the Portainer script
-        run: node --test deploy/portainer.test.mjs
+      - name: Test the Portainer script and the stack file
+        # compose.test.mjs reads the stack through `docker compose config`: which networks the API
+        # trusts for X-Forwarded-For, and that the integration port is never published.
+        run: node --test deploy/portainer.test.mjs deploy/compose.test.mjs
 
       - name: Validate the stack file
         # Placeholder values: this checks the syntax and that the required variables are wired.
@@ -92,10 +94,15 @@ jobs:
 
       - name: Start the production stack
         run: |
+          # The network the Senic stacks share on a real host (deploy/docker-compose.yml).
+          docker network create --subnet 172.30.0.0/24 senic-internal
           # Throw-away secrets and a first user for this run only.
           password="$(openssl rand -hex 12)"
           echo "::add-mask::$password"
           tenant="$(uuidgen)"
+          # A service key as the tenants platform would hold it; the stack gets only its hash.
+          platform_key="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
+          echo "::add-mask::$platform_key"
           {
             echo "IMAGE_TAG=ci"
             echo "WEB_PORT=8080"
@@ -104,6 +111,8 @@ jobs:
             echo "BOOTSTRAP_TENANT_ID=$tenant"
             echo "BOOTSTRAP_OWNER_EMAIL=owner@ci.test"
             echo "BOOTSTRAP_OWNER_PASSWORD=$password"
+            echo "PLATFORM_KEY_SHA256=$(printf '%s' "$platform_key" | sha256sum | cut -d' ' -f1)"
+            echo "PLATFORM_ALLOWED_NETWORK=172.30.0.10/32"
           } > "$RUNNER_TEMP/stack.env"
           docker compose -p ci --env-file "$RUNNER_TEMP/stack.env" -f deploy/docker-compose.yml up -d --wait
           {
@@ -111,7 +120,57 @@ jobs:
             echo "STACK_TENANT_ID=$tenant"
             echo "STACK_EMAIL=owner@ci.test"
             echo "STACK_PASSWORD=$password"
+            echo "STACK_PLATFORM_KEY=$platform_key"
           } >> "$GITHUB_ENV"
+
+      - name: Integration API, reachable by the platform only
+        env:
+          PLATFORM_KEY: ${{ env.STACK_PLATFORM_KEY }}
+        run: |
+          # curl from a throw-away container on the shared network, at a chosen address. The API
+          # image has curl; its own entrypoint is replaced.
+          probe() {
+            ip="$1"; shift
+            docker run --rm --network senic-internal --ip "$ip" --entrypoint curl \
+              ghcr.io/picthaisky/senic-pos-saas-system-api:ci -s -o /dev/null -w '%{http_code}' "$@"
+          }
+          url=http://senic-pos-api:8081/internal/platform/v1/capabilities
+          expect() { [ "$1" = "$2" ] || { echo "expected $2, got $1: $3"; exit 1; }; echo "ok $1: $3"; }
+          expect "$(probe 172.30.0.10 -H "X-Platform-Key: $PLATFORM_KEY" "$url")" 200 "the platform's address with the key"
+          expect "$(probe 172.30.0.10 -H "X-Platform-Key: wrong" "$url")" 401 "the platform's address with a wrong key"
+          expect "$(probe 172.30.0.10 "$url")" 401 "the platform's address without a key"
+          expect "$(probe 172.30.0.11 -H "X-Platform-Key: $PLATFORM_KEY" "$url")" 404 "another address on the network, with the key"
+          expect "$(probe 172.30.0.11 -H "X-Platform-Key: $PLATFORM_KEY" -H "X-Forwarded-For: 172.30.0.10" "$url")" 404 "another address claiming the platform's in X-Forwarded-For"
+          expect "$(probe 172.30.0.10 -H "X-Platform-Key: $PLATFORM_KEY" http://senic-pos-api:8080/internal/platform/v1/capabilities)" 404 "the public port"
+          expect "$(probe 172.30.0.10 http://senic-pos-api:8081/api/inventory)" 404 "the rest of the API on the internal port"
+          expect "$(probe 172.30.0.10 http://senic-pos-api:8081/health)" 200 "health on the internal port"
+          # The internal port is not published: from the host only nginx answers, and it refuses /internal/.
+          expect "$(curl -s -o /dev/null -w '%{http_code}' -H "X-Platform-Key: $PLATFORM_KEY" http://localhost:8080/internal/platform/v1/capabilities)" 404 "through the public web address"
+          ! curl -s -o /dev/null --max-time 3 http://localhost:8081/health || { echo "port 8081 answers on the host"; exit 1; }
+
+      - name: Client addresses, believed from this stack's own network only
+        run: |
+          # The sign-in limit counts per client address, 60 a minute. Each probe sends 65 failed
+          # sign-ins, each claiming another address in X-Forwarded-For and naming another account
+          # (so no account gets locked), and counts the answers. The API image has curl.
+          signins() {
+            docker run --rm --network "$1" --entrypoint sh ghcr.io/picthaisky/senic-pos-saas-system-api:ci -c '
+              for i in $(seq 1 65); do
+                curl -s -o /dev/null -w "%{http_code}\n" -H "Content-Type: application/json" \
+                  -H "X-Forwarded-For: 203.0.113.$i" \
+                  -d "{\"tenantId\":\"00000000-0000-0000-0000-000000000001\",\"email\":\"probe-$i@ci.test\",\"password\":\"wrong-password\"}" \
+                  "$0/api/auth/login"
+              done' "$2" | sort | uniq -c
+          }
+          # Through nginx from inside the stack's own network: each claimed client counts on its own.
+          through_nginx="$(signins ci_internal http://web)"
+          echo "through nginx:" $through_nginx
+          ! echo "$through_nginx" | grep -q ' 429$' || { echo "the addresses nginx forwards are not believed"; exit 1; }
+          # Straight to the API's public port from senic-internal, where the other stacks are: the
+          # claimed addresses are ignored, so the caller runs into the limit as itself.
+          direct="$(signins senic-internal http://senic-pos-api:8080)"
+          echo "from senic-internal:" $direct
+          echo "$direct" | grep -q ' 429$' || { echo "a container on senic-internal can choose its client address"; exit 1; }
 
       - name: Smoke test
         env:

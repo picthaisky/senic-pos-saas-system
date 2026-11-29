@@ -1,3 +1,4 @@
+using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Domain.Entities;
 using SenicPosSaaS.Domain.Enums;
@@ -18,26 +19,28 @@ public static class DbInitializer
         await SeedUsersAsync(context, passwordHasher, demoPassword);
 
         // Check if database already has data
-        if (context.Subscriptions.Any())
+        if (context.Tenants.Any(t => t.Id == DemoTenantId))
             return;
 
         var tenantId = DemoTenantId;
 
-        // Seed Subscription
-        var subscription = new Subscription
+        // The demo shop and its plan. Version 0, like the entitlements made from the old
+        // Subscriptions table, so anything the tenants platform pushes replaces it.
+        context.Tenants.Add(new Tenant { Id = tenantId, Name = "Demo Restaurant", CreatedAt = DateTime.UtcNow });
+        context.TenantEntitlements.Add(new TenantEntitlement
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
-            TenantName = "Demo Restaurant",
-            Plan = SubscriptionPlan.Pro,
-            Status = SubscriptionStatus.Active,
-            StartDate = DateTime.UtcNow.AddMonths(-1),
-            EndDate = DateTime.UtcNow.AddMonths(11),
-            MonthlyFee = 599m,
-            AutoRenew = true,
+            Version = 0,
+            Status = EntitlementStatus.Active,
+            PlanCode = "pro",
+            PlanName = "Pro",
+            ValidUntil = DateTime.UtcNow.AddMonths(11),
+            Features = System.Text.Json.JsonSerializer.Serialize(PlatformCatalog.FeatureKeys.Select(f => f.Key)),
+            IssuedAt = DateTime.UtcNow,
+            ReceivedAt = DateTime.UtcNow,
             CreatedAt = DateTime.UtcNow
-        };
-        context.Subscriptions.Add(subscription);
+        });
 
         // Seed Customers
         var customers = new[]
@@ -160,6 +163,10 @@ public static class DbInitializer
 
         if (context.Users.Any(u => u.TenantId == tenantId))
             return false;
+
+        // Registered so the tenants platform finds the shop when it lists the tenants to import.
+        if (!context.Tenants.Any(t => t.Id == tenantId))
+            context.Tenants.Add(new Tenant { Id = tenantId, Name = $"Tenant {tenantId.ToString()[..8]}", CreatedAt = DateTime.UtcNow });
 
         context.Users.Add(new User
         {

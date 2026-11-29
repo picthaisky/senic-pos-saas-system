@@ -26,7 +26,10 @@ public class ApplicationDbContext : DbContext
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<Customer> Customers => Set<Customer>();
+    /// <summary>Legacy table, kept for its data only (see <see cref="Subscription"/>).</summary>
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<TenantEntitlement> TenantEntitlements => Set<TenantEntitlement>();
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<LoyaltyTransaction> LoyaltyTransactions => Set<LoyaltyTransaction>();
@@ -126,6 +129,9 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<PushSubscription>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
         modelBuilder.Entity<AuditLog>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
         modelBuilder.Entity<ShopSettings>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
+        modelBuilder.Entity<TenantEntitlement>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
+        // The registry row of a tenant is that tenant's own: its id is the tenant id.
+        modelBuilder.Entity<Tenant>().HasQueryFilter(e => CurrentTenantId == null || e.Id == CurrentTenantId);
         // OrderItem has no TenantId of its own; it follows its order.
         modelBuilder.Entity<OrderItem>().HasQueryFilter(e => CurrentTenantId == null || e.Order!.TenantId == CurrentTenantId);
 
@@ -208,7 +214,39 @@ public class ApplicationDbContext : DbContext
             entity.Property(e => e.RowVersion).IsRowVersion();
         });
 
-        // Configure Subscription entity
+        // The registry of tenants. The id is chosen by whoever registers the tenant, never generated.
+        modelBuilder.Entity<Tenant>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Name).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.TaxId).HasMaxLength(20);
+            entity.Property(e => e.Email).HasMaxLength(200);
+            entity.Property(e => e.Phone).HasMaxLength(50);
+            entity.Property(e => e.Address).HasMaxLength(500);
+        });
+
+        // One entitlement per tenant
+        modelBuilder.Entity<TenantEntitlement>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.TenantId).IsUnique();
+            // Two pushes at once: the second must re-read and compare versions again.
+            entity.Property(e => e.Version).IsConcurrencyToken();
+            // Stored as text so the table can be read without knowing the enum's numbers.
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(20);
+            entity.Property(e => e.PlanCode).HasMaxLength(50).IsRequired();
+            entity.Property(e => e.PlanName).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Limits).HasColumnType("jsonb").IsRequired();
+            entity.Property(e => e.Features).HasColumnType("jsonb").IsRequired();
+
+            entity.HasOne<Tenant>()
+                .WithOne()
+                .HasForeignKey<TenantEntitlement>(e => e.TenantId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Configure Subscription entity (legacy, see the entity)
         modelBuilder.Entity<Subscription>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -287,6 +325,7 @@ public class ApplicationDbContext : DbContext
             entity.Property(e => e.Action).HasConversion<string>().HasMaxLength(20);
             entity.Property(e => e.EntityType).HasMaxLength(50).IsRequired();
             entity.Property(e => e.EntityLabel).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Actor).HasMaxLength(200);
             entity.Property(e => e.Changes).IsRequired();
             // No foreign key to the user or the record: the history must outlive both.
         });

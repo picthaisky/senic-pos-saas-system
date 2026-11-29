@@ -42,6 +42,7 @@ public class PushController : TenantControllerBase
     }
 
     [HttpPost("subscriptions")]
+    [RequiresFeature(PlatformCatalog.Features.PushNotifications)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

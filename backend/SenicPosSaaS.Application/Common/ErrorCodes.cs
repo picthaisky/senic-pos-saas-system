@@ -47,6 +47,17 @@ public static class ErrorCodes
     public const string LastOwner = "last_owner";
     public const string SignInFailed = "sign_in_failed";
     public const string TooManySignInAttempts = "too_many_sign_in_attempts";
+    /// <summary>Only an Admin may create an Admin, make someone one, or reset an Admin's password.</summary>
+    public const string AdminRoleRestricted = "admin_role_restricted";
+
+    // The shop's plan (what the tenants platform allows; only when enforcement is on)
+    /// <summary>Sign-in refused: no plan on record, or it is suspended, cancelled or expired.</summary>
+    public const string SubscriptionInactive = "subscription_inactive";
+    /// <summary>params: limit</summary>
+    public const string UserLimitReached = "user_limit_reached";
+    /// <summary>params: limit</summary>
+    public const string ProductLimitReached = "product_limit_reached";
+    public const string FeatureNotInPlan = "feature_not_in_plan";
 
     // Reports
     public const string PeriodReversed = "period_reversed";

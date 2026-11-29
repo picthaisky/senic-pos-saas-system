@@ -13,13 +13,16 @@ public class AuthService : IAuthService
     private readonly IRepository<RefreshToken> _refreshTokens;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IAccessTokenFactory _accessTokens;
+    private readonly IEntitlementService _entitlements;
 
     public AuthService(
         IRepository<User> users,
         IRepository<RefreshToken> refreshTokens,
         IPasswordHasher passwordHasher,
-        IAccessTokenFactory accessTokens)
+        IAccessTokenFactory accessTokens,
+        IEntitlementService entitlements)
     {
+        _entitlements = entitlements;
         _users = users;
         _refreshTokens = refreshTokens;
         _passwordHasher = passwordHasher;
@@ -37,6 +40,9 @@ public class AuthService : IAuthService
         if (user == null || !user.IsActive || !_passwordHasher.Verify(user.PasswordHash, request.Password))
             return null;
 
+        // After the password: only someone who belongs to the shop learns that it is blocked.
+        await _entitlements.EnsureCanSignInAsync(user.TenantId, cancellationToken);
+
         return await IssueTokensAsync(user, cancellationToken);
     }
 
@@ -49,6 +55,10 @@ public class AuthService : IAuthService
         var user = await _users.GetByIdAsync(stored.UserId, cancellationToken);
         if (user == null || !user.IsActive)
             return null;
+
+        // A blocked shop gets no new access token, so its open sessions end within the lifetime
+        // of the one they hold. The refresh token is not spent: it works again once the shop does.
+        await _entitlements.EnsureCanSignInAsync(user.TenantId, cancellationToken);
 
         // Rotation: the presented token is spent, whatever happens next.
         stored.RevokedAt = DateTime.UtcNow;

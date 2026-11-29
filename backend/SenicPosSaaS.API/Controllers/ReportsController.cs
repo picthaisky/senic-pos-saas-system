@@ -44,6 +44,7 @@ public class ReportsController : TenantControllerBase
 
     /// <summary>The same report as a spreadsheet. <paramref name="lang"/> is "th" (default) or "en".</summary>
     [HttpGet("sales.xlsx")]
+    [RequiresFeature(PlatformCatalog.Features.ReportsExport)]
     [Produces(Xlsx)]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

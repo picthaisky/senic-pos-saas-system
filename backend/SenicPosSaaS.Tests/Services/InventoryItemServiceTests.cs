@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Moq;
+using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.DTOs.InventoryItem;
+using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Application.Services;
 using SenicPosSaaS.Domain.Entities;
 using SenicPosSaaS.Domain.Interfaces;
@@ -10,12 +12,31 @@ namespace SenicPosSaaS.Tests.Services;
 public class InventoryItemServiceTests
 {
     private readonly Mock<IInventoryItemRepository> _mockRepository;
+    private readonly Mock<IEntitlementService> _entitlements;
     private readonly InventoryItemService _service;
 
     public InventoryItemServiceTests()
     {
         _mockRepository = new Mock<IInventoryItemRepository>();
-        _service = new InventoryItemService(_mockRepository.Object);
+        // The plan has room unless a test says otherwise.
+        _entitlements = new Mock<IEntitlementService>(MockBehavior.Strict);
+        _entitlements.Setup(e => e.ReserveItemsAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(NoTenantLock.Instance);
+        _service = new InventoryItemService(_mockRepository.Object, _entitlements.Object);
+    }
+
+    [Fact]
+    public async Task CreateInventoryItemAsync_AddsNothing_WhenThePlanHasNoRoom()
+    {
+        var tenantId = Guid.NewGuid();
+        _entitlements.Setup(e => e.ReserveItemsAsync(tenantId, 1, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConflictException(ErrorCodes.ProductLimitReached, "The plan allows 0 items."));
+
+        var create = () => _service.CreateInventoryItemAsync(new CreateInventoryItemDto { TenantId = tenantId, Sku = "FULL-001", Name = "One too many", Price = 1m });
+
+        (await create.Should().ThrowAsync<ConflictException>()).Which.Code.Should().Be(ErrorCodes.ProductLimitReached);
+        _mockRepository.Verify(r => r.AddAsync(It.IsAny<InventoryItem>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockRepository.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

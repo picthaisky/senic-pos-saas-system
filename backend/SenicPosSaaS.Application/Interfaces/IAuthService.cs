@@ -5,12 +5,16 @@ namespace SenicPosSaaS.Application.Interfaces;
 
 public interface IAuthService
 {
-    /// <summary>Null when the tenant, email or password is wrong, or the user is inactive.</summary>
+    /// <summary>
+    /// Null when the tenant, email or password is wrong, or the user is inactive. Throws
+    /// <see cref="Common.ForbiddenException"/> when the shop's plan does not allow it to work.
+    /// </summary>
     Task<AuthResult?> LoginAsync(LoginRequestDto request, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Exchanges a refresh token for a new token pair and revokes the one presented.
-    /// Null when the token is unknown, expired or already used.
+    /// Null when the token is unknown, expired or already used. Throws
+    /// <see cref="Common.ForbiddenException"/> when the shop's plan does not allow it to work.
     /// </summary>
     Task<AuthResult?> RefreshAsync(string refreshToken, CancellationToken cancellationToken = default);
 

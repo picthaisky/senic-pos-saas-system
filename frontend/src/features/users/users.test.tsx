@@ -35,6 +35,29 @@ describe('users page', () => {
     expect(dialog.getByLabelText(t('users.email'))).toBeDisabled()
   })
 
+  it('offers the Admin role only to an Admin', async () => {
+    const roleOptions = async () => {
+      await screen.findByText('สมหญิง รักงาน')
+      fireEvent.click(screen.getByRole('button', { name: t('users.addUser') }))
+      const dialog = within(screen.getByRole('dialog', { name: t('users.addUser') }))
+      return within(dialog.getByLabelText(t('users.role')))
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('value'))
+    }
+
+    renderApp('/users', 'Owner')
+    expect(await roleOptions()).toEqual(['Owner', 'Cashier', 'Viewer'])
+  })
+
+  it('lets an Admin give the Admin role', async () => {
+    renderApp('/users', 'Admin')
+    await screen.findByText('สมหญิง รักงาน')
+    fireEvent.click(screen.getByRole('button', { name: t('users.addUser') }))
+    const dialog = within(screen.getByRole('dialog', { name: t('users.addUser') }))
+    const options = within(dialog.getByLabelText(t('users.role'))).getAllByRole('option')
+    expect(options.map((option) => option.getAttribute('value'))).toContain('Admin')
+  })
+
   it('validates a new user, reports a duplicate email, then adds them', async () => {
     renderApp('/users')
     await screen.findByText('สมหญิง รักงาน')

@@ -20,6 +20,13 @@ server {
         add_header Cache-Control "no-store";
     }
 
+    # The integration API of the tenants platform is never served to the public. The API only
+    # answers it on its internal port (never proxied) and from the platform's address, but the
+    # proxy refuses it too (senic-tenants-platform docs/integration-security.md, check 1).
+    location /internal/ {
+        return 404;
+    }
+
     # API and SignalR hubs
     location /api/ {
         # The largest upload the API takes is a 5 MB file of items; nginx alone would stop at 1 MB.

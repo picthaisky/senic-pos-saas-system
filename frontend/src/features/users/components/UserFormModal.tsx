@@ -4,8 +4,8 @@ import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { Button, Input, Modal, Select } from '@/components/ui'
-import { getStatus } from '@/lib/api'
-import { ROLES } from '@/stores/auth'
+import { errorMessage, getProblem } from '@/lib/api'
+import { ROLES, useAuthStore } from '@/stores/auth'
 import { toast } from '@/stores/toast'
 import { useCreateUser, useUpdateUser } from '../api'
 import { type ManagedUser, MAX_PASSWORD_LENGTH, MIN_NEW_PASSWORD_LENGTH } from '../types'
@@ -25,6 +25,12 @@ export function UserFormModal({ user, isSelf, onClose }: UserFormModalProps) {
   const create = useCreateUser()
   const update = useUpdateUser()
   const editing = !!user
+  // Only an Admin may make someone an Admin (the API refuses it to an Owner). An Admin being
+  // edited keeps the option, so the form shows the role they have.
+  const actingRole = useAuthStore((state) => state.user?.role)
+  const roles = ROLES.filter(
+    (role) => role !== 'Admin' || actingRole === 'Admin' || user?.role === 'Admin',
+  )
 
   const schema = useMemo(
     () =>
@@ -68,8 +74,7 @@ export function UserFormModal({ user, isSelf, onClose }: UserFormModalProps) {
         { id: user.id, changes: { name: values.name, role: isSelf ? undefined : values.role } },
         {
           onSuccess,
-          onError: (error) =>
-            toast.error(getStatus(error) === 409 ? t('users.lastOwner') : t('common.error')),
+          onError: (error) => toast.error(errorMessage(error, t('common.error'))),
         },
       )
     } else {
@@ -78,8 +83,9 @@ export function UserFormModal({ user, isSelf, onClose }: UserFormModalProps) {
         {
           onSuccess,
           onError: (error) => {
-            if (getStatus(error) === 409) setError('email', { message: t('users.emailTaken') })
-            else toast.error(t('common.error'))
+            if (getProblem(error)?.code === 'user_email_taken')
+              setError('email', { message: t('users.emailTaken') })
+            else toast.error(errorMessage(error, t('common.error')))
           },
         },
       )
@@ -124,7 +130,7 @@ export function UserFormModal({ user, isSelf, onClose }: UserFormModalProps) {
           error={errors.role?.message}
           {...register('role')}
         >
-          {ROLES.map((role) => (
+          {roles.map((role) => (
             <option key={role} value={role}>
               {t(`roles.${role}`)}
             </option>

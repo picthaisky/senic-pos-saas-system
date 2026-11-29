@@ -13,10 +13,12 @@ public class InventoryItemService : IInventoryItemService
     private readonly IInventoryItemRepository _repository;
 
     private readonly IFileStorage? _storage;
+    private readonly IEntitlementService _entitlements;
 
-    public InventoryItemService(IInventoryItemRepository repository, IFileStorage? storage = null)
+    public InventoryItemService(IInventoryItemRepository repository, IEntitlementService entitlements, IFileStorage? storage = null)
     {
         _repository = repository;
+        _entitlements = entitlements;
         _storage = storage;
     }
 
@@ -35,6 +37,8 @@ public class InventoryItemService : IInventoryItemService
                 : new ConflictException(ErrorCodes.BarcodeTaken, $"Barcode {barcode} is already used by {clash.Name}.", ("barcode", barcode), ("name", clash.Name));
         }
         dto.Barcode = barcode;
+
+        await using var room = await _entitlements.ReserveItemsAsync(dto.TenantId, 1, cancellationToken);
 
         var item = new InventoryItem
         {
@@ -57,6 +61,7 @@ public class InventoryItemService : IInventoryItemService
 
         await _repository.AddAsync(item, cancellationToken);
         await _repository.SaveChangesAsync(cancellationToken);
+        await room.CommitAsync(cancellationToken);
 
         return MapToDto(item);
     }

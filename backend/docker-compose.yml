@@ -29,6 +29,8 @@ services:
       - ASPNETCORE_ENVIRONMENT=Development
       - ConnectionStrings__PostgreSQL=Host=postgres;Port=5432;Database=SenicPosDb;Username=postgres;Password=postgres
     ports:
+      # Only the public port. 8081 (the tenants platform's integration API) is never published;
+      # it is off here anyway, as no PlatformIntegration__KeyHashes__0 is set.
       - "5000:8080"
     depends_on:
       postgres:

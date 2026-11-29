@@ -273,7 +273,8 @@ token, never from the URL or the request body.
 | Orders | `GET /api/orders`, `GET /{id}`, `POST`, `POST /{id}/cancel` |
 | Dashboard | `GET /api/dashboard/summary` |
 | Reports | `GET /api/reports/sales`, `GET /api/reports/sales.xlsx` |
-| Subscriptions | `GET /api/subscriptions/current`, `POST /api/subscriptions/current/renew`, `POST /api/subscriptions`, `GET /api/subscriptions/expiring` |
+| Subscriptions | `GET /api/subscriptions/current` (read-only; plans come from senic-tenants-platform) |
+| Integration API (tenants platform, internal port 8081 only) | `/internal/platform/v1/...`, see docs/API_REFERENCE.md §7 |
 | Health | `GET /health` (no sign-in) |
 
 ## 🧪 Testing

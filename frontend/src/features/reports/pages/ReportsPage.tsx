@@ -11,6 +11,7 @@ import {
   PageHeader,
 } from '@/components/ui'
 import { SalesChart } from '@/features/dashboard/components/SalesChart'
+import { useFeature } from '@/features/subscription/api'
 import { cn } from '@/lib/cn'
 import { saveFile } from '@/lib/export-csv'
 import { formatCurrency, formatDay, formatNumber, toIsoDate } from '@/lib/format'
@@ -41,6 +42,7 @@ export function ReportsPage() {
   const [to, setTo] = useState(() => daysAgo(0))
   const [view, setView] = useState<View>('byDay')
   const [downloading, setDownloading] = useState(false)
+  const canExport = useFeature('reports_export')
 
   // An emptied or reversed period is not sent: the last good report stays on screen.
   const reversed = from !== '' && to !== '' && from > to
@@ -87,15 +89,18 @@ export function ReportsPage() {
       <PageHeader
         title={t('nav.reports')}
         actions={
-          <Button
-            variant="secondary"
-            disabled={!valid || !data}
-            loading={downloading}
-            onClick={() => void download()}
-          >
-            {!downloading && <Download className="size-5" />}
-            {t('reports.download')}
-          </Button>
+          // The spreadsheet is a feature of the plan; the report on screen is not.
+          canExport && (
+            <Button
+              variant="secondary"
+              disabled={!valid || !data}
+              loading={downloading}
+              onClick={() => void download()}
+            >
+              {!downloading && <Download className="size-5" />}
+              {t('reports.download')}
+            </Button>
+          )
         }
       />
 

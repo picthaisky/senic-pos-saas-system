@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Navigate, useSearchParams } from 'react-router'
 import { HOME_PATH } from '@/app/navigation'
 import { Button, Input } from '@/components/ui'
-import { getStatus } from '@/lib/api'
+import { errorMessage, getStatus } from '@/lib/api'
 import { env } from '@/lib/env'
 import { useAuthStore } from '@/stores/auth'
 import { authApi } from '../api'
@@ -57,12 +57,13 @@ export function LoginPage() {
       // 400 = the tenant id or email is malformed; to the user that is the same mistake as a 401.
       const status = getStatus(err)
       // 429 = too many wrong passwords for this account, or too many requests from this network.
+      // 403 = the password was right, but the shop's plan does not let it work now: say why.
       setError(
         status === 429
           ? t('auth.tooManyAttempts')
           : status === 401 || status === 400
             ? t('auth.invalidCredentials')
-            : t('common.error'),
+            : errorMessage(err, t('common.error')),
       )
       setSubmitting(false)
     }

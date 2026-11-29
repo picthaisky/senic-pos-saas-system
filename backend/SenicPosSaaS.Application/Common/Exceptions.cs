@@ -31,6 +31,12 @@ public class InvalidRequestException : AppException
     public InvalidRequestException(string code, string message, params (string Name, object? Value)[] parameters) : base(code, message, parameters) { }
 }
 
+/// <summary>The caller is signed in but may not do this (HTTP 403), e.g. the shop's plan does not include the feature.</summary>
+public class ForbiddenException : AppException
+{
+    public ForbiddenException(string code, string message, params (string Name, object? Value)[] parameters) : base(code, message, parameters) { }
+}
+
 /// <summary>Something the request refers to does not exist for this tenant (HTTP 404).</summary>
 public class NotFoundException : AppException
 {

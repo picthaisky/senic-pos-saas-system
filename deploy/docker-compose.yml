@@ -6,6 +6,9 @@
 # ${NAME:?message} means the stack refuses to start until that variable is set.
 #
 # The images are built and pushed by .github/workflows/deploy.yml.
+#
+# Before the first deploy, create the network the Senic stacks share (once per host):
+#   docker network create --subnet 172.30.0.0/24 senic-internal
 
 # Shared by the two backup services below. "$$" is a literal "$" for the shell.
 # A dump is written under a temporary name, checked, and only then given its final name, so
@@ -186,12 +189,15 @@ services:
       # Signing key for access tokens, at least 32 characters. Changing it signs everyone out.
       Jwt__Key: ${JWT_KEY:?Set JWT_KEY (32+ random characters) in the stack environment variables}
       Business__TimeZone: ${BUSINESS_TIMEZONE:-Asia/Bangkok}
-      # The API is only reachable through nginx on the private Docker network, so forwarded
-      # client addresses are trusted from private ranges. FORWARD_LIMIT is the number of proxies
-      # in front of the API: nginx plus your HTTPS reverse proxy = 2.
-      ForwardedHeaders__TrustedNetworks__0: 10.0.0.0/8
-      ForwardedHeaders__TrustedNetworks__1: 172.16.0.0/12
-      ForwardedHeaders__TrustedNetworks__2: 192.168.0.0/16
+      # The client address in X-Forwarded-For is believed only from this stack's own network
+      # (`internal` below, where nginx is), never from all private ranges: the API is also on
+      # senic-internal, where every container of the other Senic stacks could otherwise reach
+      # port 8080 directly and claim any address, and so escape the sign-in limit per address.
+      # An HTTPS reverse proxy on this host reaches nginx from this network's gateway, which is
+      # inside STACK_SUBNET; one on another machine needs its address in TRUSTED_PROXY_NETWORK.
+      # FORWARD_LIMIT is the number of proxies in front of the API: nginx plus that proxy = 2.
+      ForwardedHeaders__TrustedNetworks__0: ${STACK_SUBNET:-172.30.1.0/24}
+      ForwardedHeaders__TrustedNetworks__1: ${TRUSTED_PROXY_NETWORK:-}
       ForwardedHeaders__ForwardLimit: ${FORWARD_LIMIT:-2}
       # First user of a new installation. Used once; see deploy/README.md.
       Bootstrap__TenantId: ${BOOTSTRAP_TENANT_ID:-}
@@ -203,11 +209,28 @@ services:
       Push__Subject: ${PUSH_SUBJECT:-}
       # Pictures of items are kept in the "uploads" volume below.
       Storage__Path: /app/uploads
+      # The integration API the tenants platform calls (senic-tenants-platform
+      # docs/integration-security.md). It answers only on the internal port, which is not
+      # published and not proxied, only to the addresses listed here (the real TCP peer), and
+      # only with a key whose SHA-256 is listed. No hash: the integration API is off (404).
+      PlatformIntegration__InternalPort: "8081"
+      PlatformIntegration__AllowedNetworks__0: ${PLATFORM_ALLOWED_NETWORK:-172.30.0.10/32}
+      PlatformIntegration__KeyHashes__0: ${PLATFORM_KEY_SHA256:-}
+      # A second accepted hash, only while the key is being rotated (deploy/README.md).
+      PlatformIntegration__KeyHashes__1: ${PLATFORM_KEY_SHA256_ROTATING:-}
+      # Blocked sign-ins, limits and feature gates from the plans the platform sends. Leave
+      # false until every shop has received its entitlement from the platform.
+      PlatformIntegration__EnforceEntitlements: ${ENFORCE_ENTITLEMENTS:-false}
     volumes:
       - api-logs:/app/logs
       - uploads:/app/uploads
     networks:
-      - internal
+      internal:
+      # Shared with the tenants platform's stack, which calls http://senic-pos-api:8081.
+      senic-internal:
+        aliases:
+          - senic-pos-api
+    # No ports: 8080 is reached through `web`, 8081 only over senic-internal.
     # The image has its own HEALTHCHECK (GET /health); `web` waits for it below.
 
   web:
@@ -226,7 +249,18 @@ services:
       - internal
 
 networks:
+  # This stack's own network. Its subnet is fixed so the API can trust X-Forwarded-For from it
+  # and from nowhere else (ForwardedHeaders__TrustedNetworks__0 above). The default sits next to
+  # senic-internal (172.30.0.0/24), where Docker never hands out addresses by itself; give every
+  # stack on the host a range of its own.
   internal:
+    ipam:
+      config:
+        - subnet: ${STACK_SUBNET:-172.30.1.0/24}
+  # Created once per host, before the first deploy, and shared by the Senic stacks:
+  #   docker network create --subnet 172.30.0.0/24 senic-internal
+  senic-internal:
+    external: true
 
 volumes:
   postgres-data:

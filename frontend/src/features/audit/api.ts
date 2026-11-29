@@ -9,6 +9,9 @@ export const AUDIT_ENTITY_TYPES = [
   'Order',
   'User',
   'ShopSettings',
+  // Changed by the service provider (the tenants platform): the shop's registered profile and its plan.
+  'Tenant',
+  'TenantEntitlement',
 ] as const
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number]
 
@@ -17,9 +20,12 @@ export type AuditValue = string | number | boolean | null
 export interface AuditEntry {
   id: string
   createdAt: string
+  /** Empty (all zeros) when the change came from the service provider. */
   userId: string
-  /** Null when the account no longer exists. */
+  /** Null when the account no longer exists, or when byPlatform is true. */
   userName: string | null
+  /** The change came from the service provider, not from a user of the shop. */
+  byPlatform: boolean
   action: 'Created' | 'Updated' | 'Deleted'
   entityType: AuditEntityType
   entityId: string

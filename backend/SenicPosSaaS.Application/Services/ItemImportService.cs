@@ -1,6 +1,7 @@
 using System.Globalization;
 using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.DTOs.InventoryItem;
+using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Domain.Entities;
 using SenicPosSaaS.Domain.Interfaces;
 
@@ -49,10 +50,12 @@ public class ItemImportService : IItemImportService
     private static readonly string[] RequiredColumns = ["sku", "name", "price"];
 
     private readonly IInventoryItemRepository _items;
+    private readonly IEntitlementService _entitlements;
 
-    public ItemImportService(IInventoryItemRepository items)
+    public ItemImportService(IInventoryItemRepository items, IEntitlementService entitlements)
     {
         _items = items;
+        _entitlements = entitlements;
     }
 
     public async Task<ItemImportResultDto> ImportAsync(Guid tenantId, ImportTable table, bool dryRun, CancellationToken cancellationToken = default)
@@ -182,6 +185,12 @@ public class ItemImportService : IItemImportService
             }
         }
 
+        // Also on a dry run: better to hear it before the file is "ready to import". The room is
+        // held until the new items are saved, so two files sent at once cannot both fit.
+        await using var room = result.ErrorCount == 0
+            ? await _entitlements.ReserveItemsAsync(tenantId, result.ToCreate, cancellationToken)
+            : NoTenantLock.Instance;
+
         if (dryRun || result.ErrorCount > 0)
             return result;
 
@@ -223,6 +232,7 @@ public class ItemImportService : IItemImportService
         }
 
         await _items.SaveChangesAsync(cancellationToken);
+        await room.CommitAsync(cancellationToken);
         result.Applied = true;
         return result;
     }

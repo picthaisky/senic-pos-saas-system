@@ -21,6 +21,7 @@ public static class CodedProblems
             StatusCodes.Status404NotFound => "Not Found",
             StatusCodes.Status409Conflict => "Conflict",
             StatusCodes.Status429TooManyRequests => "Too Many Requests",
+            StatusCodes.Status501NotImplemented => "Not Implemented",
             _ => null
         };
         return controller.Problem(detail: detail, statusCode: status, title: title, extensions: extensions);

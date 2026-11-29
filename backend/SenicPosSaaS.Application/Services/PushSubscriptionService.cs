@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.DTOs.Push;
 using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Domain.Entities;
@@ -12,9 +13,11 @@ public class PushSubscriptionService : IPushSubscriptionService
 
     private readonly IPushSubscriptionRepository _subscriptions;
     private readonly IPushSender _sender;
+    private readonly IEntitlementService _entitlements;
 
-    public PushSubscriptionService(IPushSubscriptionRepository subscriptions, IPushSender sender)
+    public PushSubscriptionService(IPushSubscriptionRepository subscriptions, IPushSender sender, IEntitlementService entitlements)
     {
+        _entitlements = entitlements;
         _subscriptions = subscriptions;
         _sender = sender;
     }
@@ -67,6 +70,10 @@ public class PushSubscriptionService : IPushSubscriptionService
     public async Task<int> SendLowStockAsync(Guid tenantId, LowStockEvent item, CancellationToken cancellationToken = default)
     {
         if (!_sender.IsConfigured)
+            return 0;
+
+        // Devices registered while the plan had the feature stay registered, but get nothing.
+        if (!await _entitlements.HasFeatureAsync(tenantId, PlatformCatalog.Features.PushNotifications, cancellationToken))
             return 0;
 
         var subscriptions = await _subscriptions.GetStockManagerSubscriptionsAsync(tenantId, cancellationToken);

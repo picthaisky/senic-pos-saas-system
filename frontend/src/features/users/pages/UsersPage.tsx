@@ -11,7 +11,7 @@ import {
   ErrorState,
   PageHeader,
 } from '@/components/ui'
-import { getStatus } from '@/lib/api'
+import { errorMessage } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/stores/toast'
 import { useUpdateUser, useUsers } from '../api'
@@ -38,7 +38,7 @@ export function UsersPage() {
           setDeactivating(null)
         },
         onError: (error) => {
-          toast.error(getStatus(error) === 409 ? t('users.lastOwner') : t('common.error'))
+          toast.error(errorMessage(error, t('common.error')))
           setDeactivating(null)
         },
       },

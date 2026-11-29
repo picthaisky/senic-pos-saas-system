@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -11,6 +12,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Serilog;
 using SenicPosSaaS.API.Auth;
+using SenicPosSaaS.API.Platform;
 using SenicPosSaaS.API.Push;
 using SenicPosSaaS.API.Realtime;
 using SenicPosSaaS.Application.Interfaces;
@@ -30,6 +32,21 @@ Log.Logger = new LoggerConfiguration()
 
 builder.Host.UseSerilog();
 
+// The tenants platform reaches the integration API (/internal/platform/v1) on a port of its
+// own, which is never published or proxied; see PlatformGateMiddleware for the access checks.
+builder.Services
+    .AddOptions<PlatformIntegrationOptions>()
+    .BindConfiguration(PlatformIntegrationOptions.SectionName)
+    .Validate(options => PlatformAccess.Validate(options) == null,
+        "PlatformIntegration: AllowedNetworks must hold addresses or CIDR ranges, and KeyHashes the SHA-256 of each key as 64 hex characters.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<PlatformAccess>();
+builder.Services.AddSingleton<IPlatformConnectionInfo, SocketConnectionInfo>();
+builder.Services.AddSingleton<IEntitlementSettings, EntitlementSettings>();
+builder.WebHost.UseUrls(PlatformListener.Urls(
+    builder.Configuration,
+    builder.Configuration.GetValue($"{PlatformIntegrationOptions.SectionName}:{nameof(PlatformIntegrationOptions.InternalPort)}", 8081)));
+
 // Add services to the container
 builder.Services
     .AddControllers()
@@ -38,6 +55,18 @@ builder.Services
 
 // Errors are returned as RFC 7807 problem details.
 builder.Services.AddProblemDetails();
+// The integration API's contract wants a "code" on every error, also on a body that fails validation.
+builder.Services.PostConfigure<ApiBehaviorOptions>(options =>
+{
+    var respond = options.InvalidModelStateResponseFactory;
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var result = respond(context);
+        if (context.HttpContext.Request.Path.StartsWithSegments("/internal") && result is ObjectResult { Value: ProblemDetails problem })
+            problem.Extensions["code"] = SenicPosSaaS.Application.Common.PlatformErrorCodes.InvalidRequest;
+        return result;
+    };
+});
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
 builder.Services.AddEndpointsApiExplorer();
@@ -131,15 +160,28 @@ builder.Services.AddRateLimiter(limiter =>
 // Behind a reverse proxy the client address and scheme arrive in X-Forwarded-* headers. They
 // are only believed when the request comes from a network listed in
 // ForwardedHeaders:TrustedNetworks (CIDR), otherwise anyone could fake their address.
-// ForwardedHeaders:ForwardLimit is the number of proxies in front of the API.
+// ForwardedHeaders:ForwardLimit is the number of proxies in front of the API. Trust only the
+// stack's own proxy network: a broad private range would also cover networks shared with other
+// stacks (senic-tenants-platform docs/integration-security.md).
 builder.Services
     .AddOptions<ForwardedHeadersOptions>()
     .Configure<IConfiguration>((forwarded, configuration) =>
     {
         forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
         forwarded.ForwardLimit = configuration.GetValue("ForwardedHeaders:ForwardLimit", 1);
-        foreach (var network in configuration.GetSection("ForwardedHeaders:TrustedNetworks").Get<string[]>() ?? [])
-            forwarded.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+        // Blank entries are skipped: an optional variable of the stack that is not set arrives empty.
+        var trusted = (configuration.GetSection("ForwardedHeaders:TrustedNetworks").Get<string[]>() ?? [])
+            .Where(network => !string.IsNullOrWhiteSpace(network))
+            .Select(network => System.Net.IPNetwork.Parse(network.Trim()))
+            .ToList();
+        // A list, once given, is the whole list: not also the loopback trusted by default.
+        if (trusted.Count > 0)
+        {
+            forwarded.KnownIPNetworks.Clear();
+            forwarded.KnownProxies.Clear();
+        }
+        foreach (var network in trusted)
+            forwarded.KnownIPNetworks.Add(network);
     });
 
 // Live notifications (new sales, low stock). Payload enums travel as names, like the REST API.
@@ -170,7 +212,8 @@ builder.Services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
 builder.Services.AddScoped<IOrderRepository, OrderRepository>();
 builder.Services.AddScoped<IInventoryItemRepository, InventoryItemRepository>();
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
-builder.Services.AddScoped<ISubscriptionRepository, SubscriptionRepository>();
+builder.Services.AddScoped<ITenantRepository, TenantRepository>();
+builder.Services.AddScoped<ITenantLock, TenantLock>();
 builder.Services.AddScoped<IPushSubscriptionRepository, PushSubscriptionRepository>();
 builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 builder.Services.AddScoped<ISalesReportRepository, SalesReportRepository>();
@@ -183,7 +226,8 @@ builder.Services.AddScoped<IShopSettingsService, ShopSettingsService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IInventoryItemService, InventoryItemService>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
-builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+builder.Services.AddScoped<IEntitlementService, EntitlementService>();
+builder.Services.AddScoped<IPlatformTenantService, PlatformTenantService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<ISalesReportService, SalesReportService>();
 builder.Services.AddScoped<IItemImportService, ItemImportService>();
@@ -213,11 +257,24 @@ builder.Services
 var app = builder.Build();
 
 // Configure the HTTP request pipeline
-// First, so everything after it sees the real client address and scheme.
-app.UseForwardedHeaders();
-
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+
+// Before forwarded headers are applied: the integration API's allow-list is about the real
+// TCP peer, which the next middleware replaces with what X-Forwarded-For says.
+app.UseMiddleware<PlatformGateMiddleware>();
+
+// So everything after it sees the real client address and scheme.
+app.UseForwardedHeaders();
+
+var platformAccess = app.Services.GetRequiredService<PlatformAccess>();
+var platformOptions = app.Services.GetRequiredService<IOptions<PlatformIntegrationOptions>>().Value;
+if (platformAccess.IsEnabled)
+    app.Logger.LogInformation("Integration API: on, port {Port}, {Networks} allowed network(s), {Keys} key hash(es)", platformAccess.InternalPort, platformAccess.NetworkCount, platformAccess.KeyCount);
+else
+    app.Logger.LogInformation("Integration API: off (no PlatformIntegration:KeyHashes configured)");
+if (platformOptions.EnforceEntitlements)
+    app.Logger.LogWarning("Plans are enforced: a tenant without a working entitlement from the tenants platform cannot sign in");
 
 if (app.Environment.IsDevelopment())
 {

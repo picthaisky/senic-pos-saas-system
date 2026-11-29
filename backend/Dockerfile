@@ -40,12 +40,15 @@ RUN mkdir -p /app/logs && chmod 777 /app/logs
 # Uploaded pictures; a volume is mounted here (deploy/docker-compose.yml)
 RUN mkdir -p /app/uploads && chmod 777 /app/uploads
 
-# Expose ports
+# Ports: 8080 is the public API, which nginx proxies to. 8081 is the integration API of the
+# tenants platform (PlatformIntegration__InternalPort); it serves nothing else but /health and
+# must never be published to the host or proxied (deploy/docker-compose.yml).
 EXPOSE 8080
 EXPOSE 8081
 
-# Set environment variables
+# Set environment variables. The API adds a listener for the internal port itself.
 ENV ASPNETCORE_URLS=http://+:8080
+ENV PlatformIntegration__InternalPort=8081
 ENV ASPNETCORE_ENVIRONMENT=Production
 
 # Reported by GET /health so a deployment can confirm which build is running.

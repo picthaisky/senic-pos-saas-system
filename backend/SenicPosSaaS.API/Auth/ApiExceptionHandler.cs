@@ -26,6 +26,7 @@ public class ApiExceptionHandler : IExceptionHandler
         {
             ConflictException e => (StatusCodes.Status409Conflict, "Conflict", e.Code, e.Message),
             InvalidRequestException e => (StatusCodes.Status400BadRequest, "Bad Request", e.Code, e.Message),
+            ForbiddenException e => (StatusCodes.Status403Forbidden, "Forbidden", e.Code, e.Message),
             NotFoundException e => (StatusCodes.Status404NotFound, "Not Found", e.Code, e.Message),
             ConcurrencyException => (StatusCodes.Status409Conflict, "Conflict", ErrorCodes.DataChanged, "The data was changed by someone else. Reload and try again."),
             DuplicateKeyException => (StatusCodes.Status409Conflict, "Conflict", ErrorCodes.DuplicateValue, "A record with the same unique value already exists."),
