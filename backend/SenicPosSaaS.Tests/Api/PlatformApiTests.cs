@@ -57,6 +57,7 @@ public class PlatformApiTests : IClassFixture<ApiFactory>
         capabilities.GetProperty("ownerLoginScope").GetString().Should().Be("tenant");
         capabilities.GetProperty("supportsImpersonation").GetBoolean().Should().BeFalse();
         capabilities.GetProperty("supportsAnnouncements").GetBoolean().Should().BeTrue();
+        capabilities.GetProperty("supportsLegacyImport").GetBoolean().Should().BeTrue();
         capabilities.GetProperty("limitKeys").EnumerateArray().Select(k => k.GetProperty("key").GetString())
             .Should().Equal("max_users", "max_products");
         capabilities.GetProperty("featureKeys").EnumerateArray().Select(k => k.GetProperty("key").GetString())
@@ -82,6 +83,7 @@ public class PlatformApiTests : IClassFixture<ApiFactory>
         state.CreatedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
         (state.CreatedAt.Ticks % 10).Should().Be(0, "the answer must carry what the database will read back, to the microsecond");
         state.Entitlement.Should().BeNull("a new tenant has no entitlement until one is pushed");
+        state.Legacy.Should().BeNull("it never had a subscription of the old days");
         (await response.Content.ReadAsStringAsync()).Should().NotContain("password", "nothing about the owner comes back");
 
         // Emails are stored in lower case, as sign-in looks them up.

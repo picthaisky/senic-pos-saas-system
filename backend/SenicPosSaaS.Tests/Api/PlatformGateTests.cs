@@ -92,6 +92,23 @@ public class PlatformGateTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task TheLegacyPlans_AreBehindTheSameChecks()
+    {
+        const string legacyPlans = $"{PlatformCalls.V1}/legacy/plans";
+        var missing = await (await _factory.AnonymousAsync()).GetAsync("/no/such/thing");
+
+        (await (await _factory.PlatformAsync()).GetAsync(legacyPlans)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await ShouldLookTheSameAsync(await (await _factory.PlatformAsync(port: ApiFactory.PublicPort)).GetAsync(legacyPlans), missing);
+        await ShouldLookTheSameAsync(await (await _factory.PlatformAsync(address: "172.30.0.11")).GetAsync(legacyPlans), missing);
+        (await (await _factory.SignInAsync("owner@a.test")).GetAsync(legacyPlans)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var withoutKey = await (await _factory.PlatformAsync(key: null)).GetAsync(legacyPlans);
+        withoutKey.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await withoutKey.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be("invalid_platform_key");
+        (await (await _factory.PlatformAsync(key: "not-the-key")).GetAsync(legacyPlans)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task AnIPv4AddressSeenThroughAnIPv6Socket_IsUnwrappedBeforeMatching()
     {
         var mapped = await _factory.PlatformAsync(address: $"::ffff:{ApiFactory.PlatformAddress}");
@@ -217,6 +234,7 @@ public class PlatformGateOffTests : IClassFixture<PlatformGateOffTests.Factory>
         (await caller.GetAsync($"{PlatformCalls.V1}/capabilities")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await caller.GetAsync($"{PlatformCalls.V1}/tenants")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await caller.GetAsync($"{PlatformCalls.V1}/announcements")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await caller.GetAsync($"{PlatformCalls.V1}/legacy/plans")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         var id = Guid.NewGuid();
         (await caller.SendAnnouncementAsync(id, PlatformCalls.Announcement(id))).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }

@@ -20,6 +20,8 @@ public class CapabilitiesDto
     public string OwnerLoginScope { get; set; } = string.Empty;
     /// <summary>True: /announcements is implemented.</summary>
     public bool SupportsAnnouncements { get; set; }
+    /// <summary>True: /legacy/plans is implemented and tenants carry their <c>legacy</c> block.</summary>
+    public bool SupportsLegacyImport { get; set; }
 }
 
 public class TenantOwnerDto
@@ -96,7 +98,48 @@ public class TenantStateDto
     public string? Phone { get; set; }
     public string? Address { get; set; }
     public DateTime CreatedAt { get; set; }
+    /// <summary>The tenant's own subscription from before the platform; null when it had none.</summary>
+    public LegacySubscriptionDto? Legacy { get; set; }
     public EntitlementDto? Entitlement { get; set; }
+}
+
+/// <summary>A plan this product sold on its own before the platform (GET /legacy/plans).</summary>
+public class LegacyPlanDto
+{
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public decimal MonthlyPrice { get; set; }
+    /// <summary>Null: the plan was never sold by the year.</summary>
+    public decimal? YearlyPrice { get; set; }
+    /// <summary>Every limit key of this product; -1 is unlimited.</summary>
+    public Dictionary<string, int> Limits { get; set; } = [];
+    public List<string> Features { get; set; } = [];
+    /// <summary>Still offered to new tenants.</summary>
+    public bool IsActive { get; set; }
+}
+
+public class LegacyPlanListDto
+{
+    public List<LegacyPlanDto> Items { get; set; } = [];
+}
+
+public enum LegacyBillingCycle
+{
+    Monthly,
+    Yearly
+}
+
+/// <summary>The <c>legacy</c> block of a tenant: its row of the old Subscriptions table, read-only.</summary>
+public class LegacySubscriptionDto
+{
+    /// <summary>A code from GET /legacy/plans.</summary>
+    public string PlanCode { get; set; } = string.Empty;
+    public EntitlementStatus Status { get; set; }
+    /// <summary>End of the paid period.</summary>
+    public DateTime? ValidUntil { get; set; }
+    public LegacyBillingCycle? BillingCycle { get; set; }
+    /// <summary>What the tenant pays per cycle today.</summary>
+    public decimal? Price { get; set; }
 }
 
 public class UsageDto

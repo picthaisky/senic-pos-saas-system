@@ -26,7 +26,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<Customer> Customers => Set<Customer>();
-    /// <summary>Legacy table, kept for its data only (see <see cref="Subscription"/>).</summary>
+    /// <summary>Legacy table, read only for the platform's import (see <see cref="Subscription"/>).</summary>
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<TenantEntitlement> TenantEntitlements => Set<TenantEntitlement>();

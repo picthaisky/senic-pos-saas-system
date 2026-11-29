@@ -14,7 +14,8 @@ namespace SenicPosSaaS.Application.Services;
 
 /// <summary>
 /// What the tenants platform does to this product through the integration API: register and
-/// update tenants, replace their entitlement, read their usage. It works across tenants, so it
+/// update tenants, replace their entitlement, read their usage and, for the import, the
+/// subscription each had before the platform (read-only). It works across tenants, so it
 /// must only ever be reached through the integration API's access checks, never from a
 /// tenant's own request.
 /// </summary>
@@ -56,6 +57,7 @@ public class PlatformTenantService : IPlatformTenantService
 
     private readonly ITenantRepository _tenants;
     private readonly IRepository<TenantEntitlement> _entitlements;
+    private readonly IRepository<Subscription> _legacySubscriptions;
     private readonly IRepository<ShopSettings> _settings;
     private readonly IRepository<User> _users;
     private readonly IRepository<AuditLog> _auditLogs;
@@ -65,6 +67,7 @@ public class PlatformTenantService : IPlatformTenantService
     public PlatformTenantService(
         ITenantRepository tenants,
         IRepository<TenantEntitlement> entitlements,
+        IRepository<Subscription> legacySubscriptions,
         IRepository<ShopSettings> settings,
         IRepository<User> users,
         IRepository<AuditLog> auditLogs,
@@ -73,6 +76,7 @@ public class PlatformTenantService : IPlatformTenantService
     {
         _tenants = tenants;
         _entitlements = entitlements;
+        _legacySubscriptions = legacySubscriptions;
         _settings = settings;
         _users = users;
         _auditLogs = auditLogs;
@@ -86,10 +90,13 @@ public class PlatformTenantService : IPlatformTenantService
         var ids = tenants.Select(t => t.Id).ToList();
         var entitlements = (await _entitlements.FindAsync(e => ids.Contains(e.TenantId), cancellationToken))
             .ToDictionary(e => e.TenantId);
+        // One per tenant at most (unique index on TenantId).
+        var legacy = (await _legacySubscriptions.FindAsync(s => ids.Contains(s.TenantId), cancellationToken))
+            .ToDictionary(s => s.TenantId);
 
         return new PageDto<TenantStateDto>
         {
-            Items = tenants.Select(t => MapToState(t, entitlements.GetValueOrDefault(t.Id))).ToList(),
+            Items = tenants.Select(t => MapToState(t, entitlements.GetValueOrDefault(t.Id), legacy.GetValueOrDefault(t.Id))).ToList(),
             Total = total,
             Page = page,
             PageSize = pageSize
@@ -99,7 +106,7 @@ public class PlatformTenantService : IPlatformTenantService
     public async Task<TenantStateDto?> GetAsync(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var tenant = await _tenants.GetByIdAsync(tenantId, cancellationToken);
-        return tenant == null ? null : MapToState(tenant, await FindEntitlementAsync(tenantId, cancellationToken));
+        return tenant == null ? null : await StateOfAsync(tenant, cancellationToken);
     }
 
     public Task<(TenantStateDto Tenant, bool Created)> UpsertAsync(Guid tenantId, TenantUpsertDto dto, string actor, CancellationToken cancellationToken = default) =>
@@ -165,7 +172,7 @@ public class PlatformTenantService : IPlatformTenantService
                 await _tenants.SaveChangesAsync(cancellationToken);
             }
 
-            return (MapToState(tenant, await FindEntitlementAsync(tenantId, cancellationToken)), false);
+            return (await StateOfAsync(tenant, cancellationToken), false);
         }
 
         tenant = new Tenant
@@ -232,7 +239,7 @@ public class PlatformTenantService : IPlatformTenantService
         // One save, one transaction: the tenant, its settings, its owner and the audit entry.
         await _tenants.SaveChangesAsync(cancellationToken);
 
-        return (MapToState(tenant, await FindEntitlementAsync(tenantId, cancellationToken)), true);
+        return (await StateOfAsync(tenant, cancellationToken), true);
     }
 
     private async Task<EntitlementDto?> PutEntitlementOnceAsync(Guid tenantId, EntitlementDto dto, string actor, CancellationToken cancellationToken)
@@ -333,7 +340,15 @@ public class PlatformTenantService : IPlatformTenantService
     private async Task<TenantEntitlement?> FindEntitlementAsync(Guid tenantId, CancellationToken cancellationToken) =>
         (await _entitlements.FindAsync(e => e.TenantId == tenantId, cancellationToken)).FirstOrDefault();
 
-    private static TenantStateDto MapToState(Tenant tenant, TenantEntitlement? entitlement) => new()
+    /// <summary>The tenant with its entitlement and its old subscription, as every answer about one reports it.</summary>
+    private async Task<TenantStateDto> StateOfAsync(Tenant tenant, CancellationToken cancellationToken)
+    {
+        var entitlement = await FindEntitlementAsync(tenant.Id, cancellationToken);
+        var legacy = (await _legacySubscriptions.FindAsync(s => s.TenantId == tenant.Id, cancellationToken)).FirstOrDefault();
+        return MapToState(tenant, entitlement, legacy);
+    }
+
+    private static TenantStateDto MapToState(Tenant tenant, TenantEntitlement? entitlement, Subscription? legacy) => new()
     {
         TenantId = tenant.Id,
         Name = tenant.Name,
@@ -342,7 +357,24 @@ public class PlatformTenantService : IPlatformTenantService
         Phone = tenant.Phone,
         Address = tenant.Address,
         CreatedAt = AsUtc(tenant.CreatedAt)!.Value,
+        Legacy = legacy == null ? null : MapToLegacy(legacy),
         Entitlement = entitlement == null ? null : MapToDto(entitlement)
+    };
+
+    /// <summary>
+    /// A row of the old Subscriptions table as the contract's LegacySubscription, read the way the
+    /// migrations read it into a version-0 entitlement (<see cref="LegacyCatalog"/>). The old
+    /// product billed by the month at MonthlyFee and renewed a month at a time. ValidUntil is
+    /// EndDate as it is, often in the past for a shop that still works: the old product never
+    /// stopped a shop on a date, so a past date is no reason to stop one now.
+    /// </summary>
+    private static LegacySubscriptionDto MapToLegacy(Subscription subscription) => new()
+    {
+        PlanCode = LegacyCatalog.PlanOf(subscription.Plan).Code,
+        Status = LegacyCatalog.StatusOf(subscription.Status),
+        ValidUntil = AsUtc(subscription.EndDate),
+        BillingCycle = LegacyBillingCycle.Monthly,
+        Price = subscription.MonthlyFee >= 0 ? subscription.MonthlyFee : null
     };
 
     private static EntitlementDto MapToDto(TenantEntitlement entitlement) => new()

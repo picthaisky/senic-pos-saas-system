@@ -498,7 +498,9 @@ Frontend เปลี่ยนมาใช้ชื่อ field ของ backen
 
 แพ็กเกจถูกสร้าง ต่ออายุ และเปลี่ยนที่ senic-tenants-platform ซึ่งส่งผลมาทาง integration API (ด้านล่าง)
 `POST /api/subscriptions`, `GET /api/subscriptions/expiring` และ `POST /api/subscriptions/current/renew` ถูกลบแล้ว (`404`)
-ตาราง `Subscriptions` เดิมยังอยู่ในฐานข้อมูลแต่ไม่มีโค้ดใดใช้ ร้านที่มีแถวในตารางนั้นได้ entitlement `version` 0 ตอน migrate (ไม่มี limit, มีทุก feature)
+ตาราง `Subscriptions` เดิมยังอยู่ในฐานข้อมูลแต่ไม่มีโค้ดใดเขียน มีเพียง integration API ที่อ่านเป็น `legacy` ให้ platform นำเข้า (ด้านล่าง)
+ร้านที่มีอยู่ก่อน platform และมีผู้ใช้ ได้ entitlement `version` 0 ตอน migrate: สถานะ `Active` ไม่มี limit มีทุก feature และไม่มี `blockAfter` จึงทำงานได้เหมือนเดิมแม้เปิด `EnforceEntitlements` ก่อน platform ส่งแพ็กเกจมา
+ร้านที่มีแถวในตารางนั้นได้แพ็กเกจและ `validUntil` จากแถว ร้านที่ไม่มีแถว (เช่นสร้างด้วย bootstrap เดิม) ได้ `planCode` = `no-plan` ส่วนร้านที่ platform สร้างไม่ได้ (รอ platform ส่ง)
 
 ```jsonc
 // GET /api/subscriptions/current  (404 = ร้านยังไม่มีแพ็กเกจในระบบ)
@@ -539,18 +541,19 @@ Frontend ซ่อนปุ่มและเมนูของ feature ที�
 สัญญาอยู่ที่ `senic-tenants-platform/contracts/product-integration.v1.yaml` และกฎการเข้าถึงที่ `docs/integration-security.md` ของ repo นั้น
 Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อยู่ใน Swagger และไม่ใช้ JWT
 
-| Method | Path                          | คำอธิบาย                                                                                                                                                                |
-| ------ | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/capabilities`               | `product` = `pos`, `ownerLoginField` = `email`, `ownerLoginScope` = `tenant`, limit/feature ด้านบน, `supportsImpersonation` = `false`, `supportsAnnouncements` = `true` |
-| GET    | `/tenants?page=&pageSize=`    | ร้านทั้งหมด (เก่าไปใหม่) พร้อม entitlement                                                                                                                                   |
-| GET    | `/tenants/{id}`               | ร้านเดียว, `404` `tenant_not_found`                                                                                                                                      |
-| PUT    | `/tenants/{id}`               | สร้าง (`201`: ร้าน, ShopSettings, ผู้ใช้ Owner ใน transaction เดียว) หรือแก้เฉพาะข้อมูลร้าน (`200`) ส่งซ้ำได้ผลเท่าเดิม                                                                |
-| PUT    | `/tenants/{id}/entitlement`   | เก็บเมื่อ `version` สูงกว่าที่มี และตอบ entitlement ที่ใช้อยู่เสมอ (`200`)                                                                                                          |
-| GET    | `/tenants/{id}/usage`         | `metrics`: `max_users` (ผู้ใช้ที่ใช้งานอยู่), `max_products` (สินค้า)                                                                                                            |
-| POST   | `/tenants/{id}/impersonation` | `501` `impersonation_not_supported`                                                                                                                                    |
-| GET    | `/announcements`              | `{ "items": [...] }` ประกาศทั้งหมดที่ platform ส่งมาและยังไม่ถอน (รวมที่ยังไม่ถึงเวลาหรือหมดเวลาแล้ว)                                                                                |
-| PUT    | `/announcements/{id}`         | เก็บเมื่อ `version` สูงกว่าที่มี (หรือยังไม่มี) และตอบประกาศที่ถืออยู่เสมอ (`200`) `id` ใน body ต้องตรงกับใน path                                                                         |
-| DELETE | `/announcements/{id}`         | ถอนประกาศ `204` เสมอ รวมถึง id ที่ไม่มี                                                                                                                                     |
+| Method | Path                          | คำอธิบาย                                                                                                                                                                                                 |
+| ------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/capabilities`               | `product` = `pos`, `ownerLoginField` = `email`, `ownerLoginScope` = `tenant`, limit/feature ด้านบน, `supportsImpersonation` = `false`, `supportsAnnouncements` = `true`, `supportsLegacyImport` = `true` |
+| GET    | `/legacy/plans`               | `{ "items": [...] }` แพ็กเกจที่ POS ขายเองก่อนมี platform สำหรับการนำเข้า (ด้านล่าง) อ่านอย่างเดียว ตอบเหมือนเดิมทุกครั้ง                                                                                                |
+| GET    | `/tenants?page=&pageSize=`    | ร้านทั้งหมด (เก่าไปใหม่) พร้อม entitlement และ `legacy`                                                                                                                                                       |
+| GET    | `/tenants/{id}`               | ร้านเดียว, `404` `tenant_not_found`                                                                                                                                                                       |
+| PUT    | `/tenants/{id}`               | สร้าง (`201`: ร้าน, ShopSettings, ผู้ใช้ Owner ใน transaction เดียว) หรือแก้เฉพาะข้อมูลร้าน (`200`) ส่งซ้ำได้ผลเท่าเดิม                                                                                                 |
+| PUT    | `/tenants/{id}/entitlement`   | เก็บเมื่อ `version` สูงกว่าที่มี และตอบ entitlement ที่ใช้อยู่เสมอ (`200`)                                                                                                                                           |
+| GET    | `/tenants/{id}/usage`         | `metrics`: `max_users` (ผู้ใช้ที่ใช้งานอยู่), `max_products` (สินค้า)                                                                                                                                             |
+| POST   | `/tenants/{id}/impersonation` | `501` `impersonation_not_supported`                                                                                                                                                                     |
+| GET    | `/announcements`              | `{ "items": [...] }` ประกาศทั้งหมดที่ platform ส่งมาและยังไม่ถอน (รวมที่ยังไม่ถึงเวลาหรือหมดเวลาแล้ว)                                                                                                                 |
+| PUT    | `/announcements/{id}`         | เก็บเมื่อ `version` สูงกว่าที่มี (หรือยังไม่มี) และตอบประกาศที่ถืออยู่เสมอ (`200`) `id` ใน body ต้องตรงกับใน path                                                                                                          |
+| DELETE | `/announcements/{id}`         | ถอนประกาศ `204` เสมอ รวมถึง id ที่ไม่มี                                                                                                                                                                      |
 
 - ตอบเฉพาะบน internal port (`PlatformIntegration:InternalPort`, ค่าเริ่มต้น `8081`) จากที่อยู่ใน `AllowedNetworks` (ดูจาก TCP peer จริง ไม่ใช่ `X-Forwarded-For`) ไม่ผ่านข้อใด → `404` เหมือน path ที่ไม่มี
 - `X-Platform-Key` ต้องตรงกับ SHA-256 (hex ตัวเล็ก) ตัวใดตัวหนึ่งใน `KeyHashes` ไม่เช่นนั้น `401` `invalid_platform_key` ถ้าไม่ได้ตั้ง hash เลย ทุก request ได้ `404`
@@ -558,6 +561,36 @@ Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อย�
 - การเขียนบันทึกลง audit log ของร้านพร้อม `X-Platform-Actor` (ในคำตอบของ `GET /api/audit-logs` เป็น `byPlatform: true` และ `userId` ว่าง)
 - `owner.email` ซ้ำกับผู้ใช้ของร้านอื่นได้ (อีเมลไม่ซ้ำเฉพาะในร้านเดียวกัน) จึงไม่มีกรณี `409 owner_login_taken` ผู้ใช้ login ด้วยรหัสร้าน (tenant id) + อีเมล
   capabilities จึงตอบ `ownerLoginScope: "tenant"` เพื่อให้ platform แสดง tenant id ให้เจ้าของร้าน
+
+### การนำเข้าแพ็กเกจเดิม (legacy import) ✅
+
+Platform สร้างแพ็กเกจของตัวเองจาก `GET /legacy/plans` ครั้งเดียว แล้วให้ subscription แต่ละร้านตาม `legacy` ของร้าน จากนั้นจึงเปิด `EnforceEntitlements`
+ทั้งสองอย่างอ่านจากตาราง `Subscriptions` เดิมอย่างเดียว ไม่เขียนอะไร (โค้ดอยู่ที่ `LegacyCatalog`)
+
+- **แพ็กเกจ:** `basic` (Basic, 299), `pro` (Pro, 599), `enterprise` (Enterprise, 1499) ต่อเดือน ตามราคาของ `SubscriptionService` เดิม `yearlyPrice` = `null` และ `isActive` = `true`
+  ทุกแพ็กเกจมีทุก limit key ของ capabilities เป็น `-1` (ไม่จำกัด) และทุก feature เพราะก่อนมี platform ไม่มีอะไรถูกจำกัดหรือปิด
+- **`legacy` ของร้าน** (ใน `GET /tenants`, `GET /tenants/{id}` และคำตอบของ `PUT /tenants/{id}`) = แถวของร้านในตาราง `Subscriptions` หรือ `null` ถ้าไม่มี
+  แปลงแบบเดียวกับที่ migration สร้าง entitlement `version` 0 จากแถวเดียวกัน:
+  `planCode` จาก `Plan` (Basic → `basic`, Pro → `pro`, อื่น ๆ → `enterprise`),
+  `status` = `Active` เสมอ ไม่ว่า `Status` เดิมเป็นอะไร (ก่อนมี platform ไม่มีโค้ดใดหยุดร้านตาม `Status`: login ดูแค่ผู้ใช้ และ `SubscriptionService` เดิมเขียนแต่ `Active` ทุกร้านที่มีแถวจึงทำงานอยู่วันนี้),
+  `validUntil` = `EndDate`, `billingCycle` = `Monthly`, `price` = `MonthlyFee` ของร้าน (ไม่ใช่ราคาตั้ง)
+- **`validUntil` ที่เลยมาแล้ว** พบได้บ่อยในร้านที่ยังทำงานอยู่ เพราะของเดิมไม่เคยหยุดร้านตามวันที่และไม่มีการต่ออายุอัตโนมัติ
+  ผู้นำเข้าต้องไม่ใช้วันที่ที่เลยแล้วเป็นเหตุให้หยุดร้าน (เช่น `blockAfter` = `validUntil` + grace ที่อยู่ในอดีต หรือย้ายเป็น Expired ทันที) ไม่เช่นนั้นร้านจะถูกหยุดทันทีที่เปิด `EnforceEntitlements`
+- **`legacy` = `null`** ไม่ได้แปลว่าร้านหยุดทำงาน ร้านที่มีอยู่ก่อน platform ถือ entitlement `version` 0 แพ็กเกจ `no-plan` อยู่แล้ว (ด้านบน) ถ้า platform ไม่ส่งอะไรให้ ร้านนั้นก็ทำงานต่อได้
+- `legacy` ไม่เปลี่ยนตาม entitlement ที่ platform ส่งมา เป็นข้อมูลของร้านก่อนมี platform เสมอ
+
+```jsonc
+// GET /internal/platform/v1/tenants/{id}  (field อื่นของร้านละไว้)
+{
+  "legacy": {
+    "planCode": "pro",
+    "status": "Active", // Trial | Active | PastDue | Suspended | Cancelled | Expired
+    "validUntil": "2027-06-30T17:00:00Z", // EndDate
+    "billingCycle": "Monthly",
+    "price": 599.0, // MonthlyFee
+  }, // null = ไม่มีแถวในตาราง Subscriptions
+}
+```
 
 ### ประกาศจากผู้ให้บริการ ✅
 

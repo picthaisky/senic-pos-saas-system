@@ -5,8 +5,9 @@ namespace SenicPosSaaS.Domain.Entities;
 
 /// <summary>
 /// Legacy. Plans and renewals are now owned by the tenants platform and arrive as a
-/// <see cref="TenantEntitlement"/>; no code reads or writes this any more. The table is kept
-/// because dropping it would destroy data that cannot be recovered; remove it in a later
+/// <see cref="TenantEntitlement"/>; nothing writes this any more. Only the integration API reads
+/// it, as the <c>legacy</c> block the platform imports a tenant's subscription from. The table is
+/// kept because dropping it would destroy data that cannot be recovered; remove it in a later
 /// migration once the platform holds every tenant's subscription.
 /// </summary>
 public class Subscription : BaseEntity

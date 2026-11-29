@@ -46,7 +46,27 @@ public class PlatformIntegrationController : ControllerBase
         FeatureKeys = PlatformCatalog.FeatureKeys.Select(k => new KeyLabelDto(k.Key, k.Label)).ToList(),
         SupportsImpersonation = false,
         OwnerLoginScope = PlatformCatalog.OwnerLoginScope,
-        SupportsAnnouncements = true
+        SupportsAnnouncements = true,
+        SupportsLegacyImport = true
+    });
+
+    /// <summary>
+    /// The plans this product sold on its own before the platform, which the platform creates
+    /// once when it imports the tenants. Read-only and the same on every call.
+    /// </summary>
+    [HttpGet("legacy/plans")]
+    public ActionResult<LegacyPlanListDto> ListLegacyPlans() => Ok(new LegacyPlanListDto
+    {
+        Items = LegacyCatalog.Plans.Select(plan => new LegacyPlanDto
+        {
+            Code = plan.Code,
+            Name = plan.Name,
+            MonthlyPrice = plan.MonthlyPrice,
+            YearlyPrice = null,
+            Limits = LegacyCatalog.Limits(),
+            Features = LegacyCatalog.Features(),
+            IsActive = true
+        }).ToList()
     });
 
     [HttpGet("tenants")]
