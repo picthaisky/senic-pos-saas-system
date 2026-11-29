@@ -26,6 +26,12 @@ export const STACK_VARIABLES = [
   'PUSH_PUBLIC_KEY',
   'PUSH_PRIVATE_KEY',
   'PUSH_SUBJECT',
+  'PLATFORM_KEY_SHA256',
+  'PLATFORM_KEY_SHA256_ROTATING',
+  'PLATFORM_ALLOWED_NETWORK',
+  'ENFORCE_ENTITLEMENTS',
+  'STACK_SUBNET',
+  'TRUSTED_PROXY_NETWORK',
 ]
 
 /** Without these the stack cannot start, so `create` refuses to run. */

@@ -14,6 +14,7 @@ import { useAuthStore } from '@/stores/auth'
 import { DEFAULT_SHOP_SETTINGS, type ShopSettings } from '@/features/shop/api'
 import { billTotals, lineSubtotal, pointsDiscountOf, pointsFor } from '@/features/shop/pricing'
 import type { Subscription } from '@/features/subscription/api'
+import type { Announcement } from '@/features/announcements/api'
 import type { MockResult, MockRoute } from './mock-api'
 
 // In-memory stand-in for the contract endpoints the backend does not serve yet
@@ -118,18 +119,20 @@ const loyalty: LoyaltyTransaction[] = [
 /** Tests replace `current` (null = the shop has none on record). */
 export const mockSubscription: { current: Subscription | null } = {
   current: {
-    id: uuid(),
-    tenantId: 't1',
-    tenantName: 'ร้านตัวอย่าง',
-    plan: 'Pro',
+    planCode: 'pro',
+    planName: 'Pro',
     status: 'Active',
-    startDate: new Date(Date.now() - 20 * DAY_MS).toISOString(),
-    endDate: new Date(Date.now() + 10 * DAY_MS + DAY_MS / 2).toISOString(),
-    monthlyFee: 590,
-    autoRenew: false,
+    validUntil: new Date(Date.now() + 10 * DAY_MS + DAY_MS / 2).toISOString(),
     daysUntilExpiry: 10,
+    limits: { max_users: 5, max_products: -1 },
+    features: ['reports_export', 'item_import', 'audit_log', 'push_notifications'],
+    usage: { max_users: 3, max_products: 120 },
+    enforced: false,
   },
 }
+
+/** What the platform announces to the shop now. Tests replace `current`; none by default. */
+export const mockAnnouncements: { current: Announcement[] } = { current: [] }
 
 /**
  * Like the API: with `page` in the query the answer is one page, sorted as asked; without
@@ -472,10 +475,29 @@ const users: ManagedUser[] = [
 // A fixed history, newest first. The mock does not record new changes.
 const auditLog: AuditEntry[] = [
   {
+    // The service provider changed the shop's plan: no user of the shop did it.
+    id: 'a6',
+    createdAt: '2026-11-28T01:00:00Z',
+    userId: '00000000-0000-0000-0000-000000000000',
+    userName: null,
+    byPlatform: true,
+    action: 'Updated',
+    entityType: 'TenantEntitlement',
+    entityId: 'e1',
+    entityLabel: 'Pro',
+    changes: {
+      version: { old: 1, new: 2 },
+      status: { old: 'Trial', new: 'Active' },
+      limits: { old: '{"max_users":3}', new: '{"max_users":10,"max_products":-1}' },
+      features: { old: '[]', new: '["audit_log"]' },
+    },
+  },
+  {
     id: 'a5',
     createdAt: '2026-11-27T04:10:00Z',
     userId: 'u1',
     userName: 'Somchai',
+    byPlatform: false,
     action: 'Updated',
     entityType: 'InventoryItem',
     entityId: 'i2',
@@ -487,6 +509,7 @@ const auditLog: AuditEntry[] = [
     createdAt: '2026-11-26T10:30:00Z',
     userId: 'u1',
     userName: 'Somchai',
+    byPlatform: false,
     action: 'Updated',
     entityType: 'Order',
     entityId: 'o9',
@@ -498,6 +521,7 @@ const auditLog: AuditEntry[] = [
     createdAt: '2026-11-25T08:00:00Z',
     userId: 'u1',
     userName: 'Somchai',
+    byPlatform: false,
     action: 'Updated',
     entityType: 'User',
     entityId: 'u3',
@@ -513,6 +537,7 @@ const auditLog: AuditEntry[] = [
     createdAt: '2026-11-24T03:20:00Z',
     userId: 'gone',
     userName: null,
+    byPlatform: false,
     action: 'Deleted',
     entityType: 'Customer',
     entityId: 'c9',
@@ -524,6 +549,7 @@ const auditLog: AuditEntry[] = [
     createdAt: '2026-11-23T02:00:00Z',
     userId: 'u1',
     userName: 'Somchai',
+    byPlatform: false,
     action: 'Created',
     entityType: 'InventoryItem',
     entityId: 'i7',
@@ -997,6 +1023,9 @@ export const dataRoutes: MockRoute[] = [
     '/subscriptions/current',
     () => (mockSubscription.current ? { status: 200, data: mockSubscription.current } : notFound),
   ],
+
+  // Announcements of the tenants platform
+  ['GET', '/announcements', () => ({ status: 200, data: [...mockAnnouncements.current] })],
 
   // Reports
   [

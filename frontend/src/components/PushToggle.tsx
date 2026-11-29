@@ -2,6 +2,7 @@ import { Bell, BellOff, BellRing } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui'
+import { useFeature } from '@/features/subscription/api'
 import { env } from '@/lib/env'
 import { disablePush, enablePush, getPushState, type PushState, syncPush } from '@/lib/push'
 import { hasAnyRole, useAuthStore } from '@/stores/auth'
@@ -14,7 +15,7 @@ const RECIPIENT_ROLES = ['Admin', 'Owner'] as const
 /**
  * Bell button that turns push notifications on or off for this browser. Shown only to users
  * who would receive something, and only where push can work: a supported browser, a running
- * service worker (a production build) and a server with push configured.
+ * service worker (a production build), a server with push configured and a plan that has it.
  */
 export function PushToggle() {
   const { t, i18n } = useTranslation()
@@ -23,7 +24,9 @@ export function PushToggle() {
   const [state, setState] = useState<PushState | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const eligible = hasAnyRole(user, RECIPIENT_ROLES) && !env.useMocks
+  // Without the feature in the shop's plan the server neither registers a browser nor sends.
+  const included = useFeature('push_notifications')
+  const eligible = hasAnyRole(user, RECIPIENT_ROLES) && !env.useMocks && included
   const userId = user?.id
 
   useEffect(() => {

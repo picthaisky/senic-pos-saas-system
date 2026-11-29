@@ -4,10 +4,14 @@ using Microsoft.AspNetCore.Mvc;
 using SenicPosSaaS.API.Auth;
 using SenicPosSaaS.Application.DTOs.Auth;
 using SenicPosSaaS.Application.Interfaces;
+using SenicPosSaaS.Domain.Enums;
 
 namespace SenicPosSaaS.API.Controllers;
 
-/// <summary>The accounts of the signed-in user's shop. Only managers (Admin, Owner) may use it.</summary>
+/// <summary>
+/// The accounts of the signed-in user's shop. Only managers (Admin, Owner) may use it, and only
+/// an Admin may create an Admin, make a user one, or reset an Admin's password (403 otherwise).
+/// </summary>
 [Route("api/users")]
 [Authorize(Roles = Roles.Managers)]
 public class UsersController : TenantControllerBase
@@ -23,6 +27,9 @@ public class UsersController : TenantControllerBase
 
     private Guid ActingUserId => Guid.Parse(User.FindFirstValue(AppClaims.UserId)!);
 
+    /// <summary>Always present: the controller only admits Admin and Owner.</summary>
+    private UserRole ActingRole => Enum.Parse<UserRole>(User.FindFirstValue(AppClaims.Role)!);
+
     [HttpGet]
     [ProducesResponseType(typeof(IEnumerable<ManagedUserDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<ManagedUserDto>>> GetUsers(CancellationToken cancellationToken)
@@ -33,10 +40,11 @@ public class UsersController : TenantControllerBase
     [HttpPost]
     [ProducesResponseType(typeof(ManagedUserDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ManagedUserDto>> CreateUser([FromBody] CreateUserDto dto, CancellationToken cancellationToken)
     {
-        var user = await _users.CreateUserAsync(TenantId, dto, cancellationToken);
+        var user = await _users.CreateUserAsync(TenantId, ActingRole, dto, cancellationToken);
         _logger.LogInformation("User {UserId} created with role {Role} by {ActingUserId}", user.Id, user.Role, ActingUserId);
         return StatusCode(StatusCodes.Status201Created, user);
     }
@@ -48,7 +56,7 @@ public class UsersController : TenantControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ManagedUserDto>> UpdateUser(Guid id, [FromBody] UpdateUserDto dto, CancellationToken cancellationToken)
     {
-        var user = await _users.UpdateUserAsync(ActingUserId, id, dto, cancellationToken);
+        var user = await _users.UpdateUserAsync(ActingUserId, ActingRole, id, dto, cancellationToken);
         if (user == null)
             return NotFound();
 
@@ -62,7 +70,7 @@ public class UsersController : TenantControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ResetPassword(Guid id, [FromBody] ResetPasswordDto dto, CancellationToken cancellationToken)
     {
-        if (!await _users.ResetPasswordAsync(id, dto.NewPassword, cancellationToken))
+        if (!await _users.ResetPasswordAsync(ActingRole, id, dto.NewPassword, cancellationToken))
             return NotFound();
 
         _logger.LogInformation("Password of user {UserId} reset by {ActingUserId}", id, ActingUserId);

@@ -82,6 +82,11 @@ if (env.EXPECTED_VERSION) {
 const anonymous = await call('GET', '/api/inventory')
 check('API requires sign-in', anonymous.status === 401, `status ${anonymous.status}`)
 
+// The tenants platform's integration API is on the API's internal port only; through the
+// public address it does not exist, whatever key a caller sends.
+const integration = await fetch(base + '/internal/platform/v1/capabilities', { headers: { 'X-Platform-Key': 'not-a-key' } })
+check('the integration API is not reachable from outside', integration.status === 404, `status ${integration.status}`)
+
 // ---------- With an account ----------
 
 if (!credentials) {

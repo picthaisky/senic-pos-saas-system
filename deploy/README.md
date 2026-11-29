@@ -38,6 +38,8 @@ Stack เป็นแบบ **Git-based**: Portainer อ่านไฟล์ co
   ระบบ login ใช้ cookie แบบ `Secure` ถ้าเปิดผ่าน HTTP ธรรมดา ผู้ใช้จะหลุด login ทุกครั้งที่ reload
   และ push notification กับการติดตั้งเป็นแอปก็ต้องใช้ HTTPS
 - GitHub Actions ต้องเรียก Portainer ได้ ถ้า Portainer อยู่ในเครือข่ายภายใน ดูหัวข้อ "Portainer ที่เข้าจากอินเทอร์เน็ตไม่ได้"
+- Docker network `senic-internal` ที่ stack ของ Senic ใช้ร่วมกัน สร้างครั้งเดียวต่อ server ก่อน deploy ครั้งแรก
+  (stack ไม่ start ถ้ายังไม่มี): `docker network create --subnet 172.30.0.0/24 senic-internal`
 
 ## ขั้นที่ 1: ให้ Portainer ดึง image ได้
 
@@ -64,6 +66,23 @@ Image จะมีหลัง workflow Deploy รันสำเร็จคร
 ระบบยังไม่มีหน้าจัดการผู้ใช้ ตัวแปร `BOOTSTRAP_*` จึงเป็นทางเดียวที่จะมีผู้ใช้คนแรก
 API สร้างผู้ใช้นี้ครั้งเดียวตอน start ถ้าร้านนั้นยังไม่มีผู้ใช้เลย การ start ครั้งต่อไปจะไม่แตะรหัสผ่านเดิม
 **หลัง login สำเร็จครั้งแรก ให้ลบ `BOOTSTRAP_OWNER_PASSWORD` ออกจาก stack**
+
+### เชื่อมกับ senic-tenants-platform (ไม่บังคับ)
+
+Platform จัดการร้านและแพ็กเกจผ่าน integration API ของ API (`/internal/platform/v1`) ที่ port 8081
+port นี้ไม่ publish ออก host และ nginx ตอบ `404` ให้ `/internal/` เสมอ platform เรียกถึงได้ทาง network `senic-internal`
+ที่ชื่อ `senic-pos-api` เท่านั้น กติกาทั้งหมดอยู่ที่ `docs/integration-security.md` ของ repo senic-tenants-platform
+
+| ตัวแปร                          | ค่า                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `PLATFORM_KEY_SHA256`          | SHA-256 (hex ตัวเล็ก) ของ key ที่ platform ถือ (`printf '%s' "$KEY" \| sha256sum`) ว่าง = ปิด integration API |
+| `PLATFORM_KEY_SHA256_ROTATING` | hash ตัวที่สองที่รับได้ ใช้ระหว่างเปลี่ยน key เท่านั้น                                                               |
+| `PLATFORM_ALLOWED_NETWORK`     | ที่อยู่ของ platform บน `senic-internal` (ค่าเริ่มต้น `172.30.0.10/32`)                                         |
+| `ENFORCE_ENTITLEMENTS`         | `true` = ใช้แพ็กเกจจาก platform บังคับ login, limit และ feature ให้เป็น `false` จนกว่าทุกร้านได้แพ็กเกจแล้ว        |
+| `STACK_SUBNET`                 | subnet ของ network ของ stack นี้ (ค่าเริ่มต้น `172.30.1.0/24`) ดูหัวข้อ "เครือข่ายที่ API เชื่อ `X-Forwarded-For`"    |
+
+เปลี่ยน key: ใส่ hash ใหม่ใน `PLATFORM_KEY_SHA256_ROTATING` แล้ว redeploy, เปลี่ยน key ที่ platform,
+จากนั้นย้าย hash ใหม่ไป `PLATFORM_KEY_SHA256` และล้าง `PLATFORM_KEY_SHA256_ROTATING`
 
 ## ขั้นที่ 3: สร้าง stack (ทำครั้งเดียว)
 
@@ -130,6 +149,15 @@ URL นี้คือกุญแจ ใครมีก็สั่ง redeploy
 - **เพิ่มหรือปิดบัญชีพนักงาน**: เจ้าของร้านทำเองได้ที่เมนู "ผู้ใช้งาน" บัญชีแรกของร้านยังมาจากตัวแปร `BOOTSTRAP_*`
 - **จำนวน proxy หน้า API**: ตั้ง `FORWARD_LIMIT` ให้ตรงกับจำนวน proxy จริง (nginx ของ stack นี้ 1 ชั้น บวก reverse proxy HTTPS ถ้ามี)
   ถ้าตั้งน้อยไป ผู้ใช้ทุกคนจะถูกนับเป็น IP เดียวกันและโดนจำกัดการ login พร้อมกัน ถ้าตั้งมากไป ผู้โจมตีปลอม IP ได้
+- **เครือข่ายที่ API เชื่อ `X-Forwarded-For`**: เฉพาะ network ของ stack นี้เอง (`STACK_SUBNET` ค่าเริ่มต้น `172.30.1.0/24`)
+  ซึ่ง compose กำหนด subnet ให้ตรงกันเอง ไม่ใช่ทุก private range เพราะ API อยู่บน `senic-internal` ด้วย
+  container ของ stack อื่นบน network นั้นยิงตรงเข้า port 8080 ได้ ถ้า API เชื่อ header จากที่นั่น ก็ปลอม IP หลบการจำกัดการ login ได้
+  - `STACK_SUBNET` ต้องไม่ซ้อนกับ network อื่นบน host (รวม `senic-internal`) แต่ละ stack ใช้ช่วงของตัวเอง ถ้าชนกัน stack จะไม่ start
+  - reverse proxy HTTPS บน host เดียวกันเข้ามาจาก gateway ของ network นี้ จึงไม่ต้องตั้งอะไรเพิ่ม ถ้า proxy อยู่เครื่องอื่น ใส่ที่อยู่ของมันใน `TRUSTED_PROXY_NETWORK`
+  - **stack ที่สร้างก่อนมี `STACK_SUBNET`**: หลัง redeploy ตรวจว่า network ได้ subnet ใหม่แล้ว
+    `docker network inspect senicpos_internal --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'` ต้องได้ค่าเดียวกับ `STACK_SUBNET`
+    (docker compose รุ่นใหม่สร้าง network ใหม่ให้เอง รุ่นเก่าอาจไม่ทำ) ถ้าไม่ตรง ให้หยุด stack ลบ network นั้น (`docker network rm senicpos_internal`) แล้ว deploy ใหม่
+    ไม่เช่นนั้น API จะไม่เชื่อที่อยู่ที่ nginx ส่งมา และผู้ใช้ทุกคนถูกนับเป็น IP เดียวกัน
 - **Rollback**: ดูหัวข้อ "Rollback" ด้านล่าง
 - **สำรองและกู้คืนฐานข้อมูล**: ดูหัวข้อ "สำรองและกู้คืนฐานข้อมูล" ด้านล่าง
 - **Log ของ API**: ดูใน Portainer ที่ container `api` ไฟล์ log เก็บใน volume `api-logs`

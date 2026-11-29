@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { Button, Input, Modal } from '@/components/ui'
+import { errorMessage } from '@/lib/api'
 import { toast } from '@/stores/toast'
 import { useResetPassword } from '../api'
 import { type ManagedUser, MAX_PASSWORD_LENGTH, MIN_NEW_PASSWORD_LENGTH } from '../types'
@@ -39,7 +40,7 @@ export function ResetPasswordModal({ user, onClose }: { user: ManagedUser; onClo
           toast.success(t('users.passwordReset', { name: user.name }))
           onClose()
         },
-        onError: () => toast.error(t('common.error')),
+        onError: (error) => toast.error(errorMessage(error, t('common.error'))),
       },
     )
   })

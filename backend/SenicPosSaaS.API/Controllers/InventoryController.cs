@@ -75,6 +75,7 @@ public class InventoryController : TenantControllerBase
     /// </summary>
     [HttpPost("import")]
     [Authorize(Roles = Roles.Managers)]
+    [RequiresFeature(PlatformCatalog.Features.ItemImport)]
     [RequestSizeLimit(MaxImportBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxImportBytes)]
     [ProducesResponseType(typeof(ItemImportResultDto), StatusCodes.Status200OK)]

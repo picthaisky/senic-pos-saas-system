@@ -27,15 +27,69 @@ const actionTone = { Created: 'success', Updated: 'primary', Deleted: 'danger' }
 /** The API hides secret values (a password) behind this marker: only the fact of the change is shown. */
 const HIDDEN = '***'
 
+/** A time as the API writes it, e.g. 2031-03-01T17:00:00Z. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
+
 /** A translation when there is one, otherwise the raw name, so an unknown field is still shown. */
 function translated(key: string, fallback: string): string {
   return i18n.exists(key) ? i18n.t(key as 'audit.fields.name') : fallback
 }
 
-function formatValue(value: AuditValue): string {
+/** A field's name. A few mean something else on one kind of record: a plan's status is not a bill's. */
+function fieldName(entityType: AuditEntityType, field: string): string {
+  return translated(
+    `audit.fieldsOf.${entityType}.${field}`,
+    translated(`audit.fields.${field}`, field),
+  )
+}
+
+/**
+ * A plan's status, limits and features in words. The API records limits and features as the
+ * JSON the provider sent. Undefined for any other field, or a value that cannot be read.
+ */
+function formatPlanValue(field: string, value: string): string | undefined {
+  if (field === 'status') return translated(`subscription.statuses.${value}`, value)
+  if (field !== 'limits' && field !== 'features') return undefined
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    return undefined
+  }
+  if (field === 'features' && Array.isArray(parsed)) {
+    if (parsed.length === 0) return '–'
+    return parsed
+      .map((key) => translated(`subscription.featureNames.${String(key)}`, String(key)))
+      .join(', ')
+  }
+  if (
+    field === 'limits' &&
+    parsed !== null &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed)
+  ) {
+    const limits = Object.entries(parsed as Record<string, number>)
+    if (limits.length === 0) return '–'
+    return limits
+      .map(
+        ([key, limit]) =>
+          `${translated(`subscription.limitNames.${key}`, key)} ${limit < 0 ? i18n.t('audit.noLimit') : formatNumber(limit)}`,
+      )
+      .join(', ')
+  }
+  return undefined
+}
+
+function formatValue(entityType: AuditEntityType, field: string, value: AuditValue): string {
   if (value === null || value === '') return '–'
   if (typeof value === 'boolean') return i18n.t(value ? 'audit.yes' : 'audit.no')
   if (typeof value === 'number') return formatNumber(value)
+  if (entityType === 'TenantEntitlement') {
+    const plan = formatPlanValue(field, value)
+    if (plan !== undefined) return plan
+  }
+  if (ISO_TIME.test(value)) return formatDateTime(value)
   // Enum values such as a role or a bill status.
   return translated(`audit.values.${value}`, value)
 }
@@ -47,12 +101,14 @@ function Changes({ entry }: { entry: AuditEntry }) {
     <ul className="flex flex-col gap-0.5">
       {Object.entries(entry.changes).map(([field, change]) => (
         <li key={field} className="flex flex-wrap items-center gap-x-1.5">
-          <span className="text-muted">{translated(`audit.fields.${field}`, field)}</span>
+          <span className="text-muted">{fieldName(entry.entityType, field)}</span>
           {change.new !== HIDDEN && change.old !== HIDDEN && (
             <>
-              <span>{formatValue(change.old)}</span>
+              <span>{formatValue(entry.entityType, field, change.old)}</span>
               <ArrowRight className="size-3.5 text-muted" aria-label={i18n.t('audit.changedTo')} />
-              <span className="font-medium">{formatValue(change.new)}</span>
+              <span className="font-medium">
+                {formatValue(entry.entityType, field, change.new)}
+              </span>
             </>
           )}
         </li>
@@ -78,7 +134,10 @@ export function AuditPage() {
       key: 'user',
       header: t('audit.user'),
       cell: (entry) =>
-        entry.userName ?? <span className="text-muted">{t('audit.unknownUser')}</span>,
+        // The provider changed the shop's plan or registered details; who there is not shown.
+        entry.byPlatform
+          ? t('audit.byPlatform')
+          : (entry.userName ?? <span className="text-muted">{t('audit.unknownUser')}</span>),
     },
     {
       key: 'action',

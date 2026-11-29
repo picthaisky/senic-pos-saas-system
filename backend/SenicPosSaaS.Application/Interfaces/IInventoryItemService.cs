@@ -6,7 +6,7 @@ namespace SenicPosSaaS.Application.Interfaces;
 
 public interface IInventoryItemService
 {
-    /// <summary>Throws <see cref="Common.ConflictException"/> when the SKU or barcode is already used.</summary>
+    /// <summary>Throws <see cref="Common.ConflictException"/> when the SKU or barcode is already used, or the plan's item limit is reached.</summary>
     Task<InventoryItemDto> CreateInventoryItemAsync(CreateInventoryItemDto dto, CancellationToken cancellationToken = default);
     Task<InventoryItemDto?> GetInventoryItemByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<InventoryItemDto?> GetInventoryItemByBarcodeAsync(Guid tenantId, string barcode, CancellationToken cancellationToken = default);

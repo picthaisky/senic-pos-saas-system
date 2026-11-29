@@ -166,7 +166,7 @@ public class UsersApiTests : IClassFixture<ApiFactory>
 
         // An admin of the shop cannot remove its only owner either.
         var adminEmail = UniqueEmail("admin");
-        await ReadAsync<ManagedUserDto>(await owner.PostAsJsonAsync("/api/users", new { email = adminEmail, name = "Admin", role = "Admin", password = ApiFactory.Password }));
+        await _factory.AddUserAsync(tenant, adminEmail, UserRole.Admin);
         var admin = await _factory.SignInAsync(adminEmail, tenant);
         var demote = await admin.PutAsJsonAsync($"/api/users/{soleOwnerId}", new { role = "Viewer" });
         demote.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -175,6 +175,63 @@ public class UsersApiTests : IClassFixture<ApiFactory>
         // With a second owner, the first can be changed.
         await owner.PostAsJsonAsync("/api/users", new { email = UniqueEmail("owner2"), name = "Second Owner", role = "Owner", password = ApiFactory.Password });
         (await admin.PutAsJsonAsync($"/api/users/{soleOwnerId}", new { role = "Viewer" })).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task OnlyAnAdmin_CanCreateAnAdmin_MakeSomeoneOne_OrResetAnAdminsPassword()
+    {
+        var tenant = Guid.NewGuid();
+        var ownerEmail = UniqueEmail("owner");
+        var adminEmail = UniqueEmail("admin");
+        await _factory.AddUserAsync(tenant, ownerEmail, UserRole.Owner);
+        var existingAdmin = await _factory.AddUserAsync(tenant, adminEmail, UserRole.Admin);
+        var owner = await _factory.SignInAsync(ownerEmail, tenant);
+        var staff = await ReadAsync<ManagedUserDto>(await owner.PostAsJsonAsync("/api/users", new { email = UniqueEmail(), name = "Staff", role = "Cashier", password = ApiFactory.Password }));
+
+        async Task ShouldBeRefusedAsync(HttpResponseMessage response)
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("code").GetString().Should().Be("admin_role_restricted");
+        }
+
+        // An owner runs the shop but cannot hand out, or take, the Admin role.
+        await ShouldBeRefusedAsync(await owner.PostAsJsonAsync("/api/users", new { email = UniqueEmail(), name = "Sneaky", role = "Admin", password = ApiFactory.Password }));
+        await ShouldBeRefusedAsync(await owner.PutAsJsonAsync($"/api/users/{staff.Id}", new { role = "Admin" }));
+        await ShouldBeRefusedAsync(await owner.PostAsJsonAsync($"/api/users/{existingAdmin.Id}/reset-password", new { newPassword = NewPassword }));
+        (await LoginAsync(await _factory.AnonymousAsync(), adminEmail, NewPassword, tenant)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await _factory.WithDbAsync(async db =>
+            (await db.Users.CountAsync(u => u.TenantId == tenant && u.Role == UserRole.Admin)).Should().Be(1, "nobody became an Admin"));
+
+        // Everything else an owner did before still works, including on an Admin's account.
+        (await owner.PutAsJsonAsync($"/api/users/{staff.Id}", new { role = "Owner" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await owner.PutAsJsonAsync($"/api/users/{existingAdmin.Id}", new { name = "Renamed Admin" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await owner.PostAsJsonAsync($"/api/users/{staff.Id}/reset-password", new { newPassword = NewPassword })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // An Admin can do all three.
+        var admin = await _factory.SignInAsync(adminEmail, tenant);
+        var secondAdmin = await ReadAsync<ManagedUserDto>(await admin.PostAsJsonAsync("/api/users", new { email = UniqueEmail("admin2"), name = "Second", role = "Admin", password = ApiFactory.Password }));
+        secondAdmin.Role.Should().Be(UserRole.Admin);
+        (await ReadAsync<ManagedUserDto>(await admin.PutAsJsonAsync($"/api/users/{staff.Id}", new { role = "Admin" }))).Role.Should().Be(UserRole.Admin);
+        (await admin.PostAsJsonAsync($"/api/users/{secondAdmin.Id}/reset-password", new { newPassword = NewPassword })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task AnAdmin_HasNoPowerOutsideTheirOwnShop()
+    {
+        var tenant = Guid.NewGuid();
+        var adminEmail = UniqueEmail("admin");
+        await _factory.AddUserAsync(tenant, adminEmail, UserRole.Admin);
+        var admin = await _factory.SignInAsync(adminEmail, tenant);
+        var item = await _factory.AddItemAsync(ApiFactory.TenantA, "Not the admin's", 10, 1);
+        Guid someoneElse = Guid.Empty;
+        await _factory.WithDbAsync(async db => someoneElse = (await db.Users.FirstAsync(u => u.Email == "owner@a.test")).Id);
+
+        (await admin.GetFromJsonAsync<List<ManagedUserDto>>("/api/users", ApiFactory.Json))!.Select(u => u.Email).Should().Equal(adminEmail);
+        (await admin.PutAsJsonAsync($"/api/users/{someoneElse}", new { role = "Viewer" })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await admin.PostAsJsonAsync($"/api/users/{someoneElse}/reset-password", new { newPassword = NewPassword })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await admin.GetAsync($"/api/inventory/{item.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await admin.GetAsync("/internal/platform/v1/tenants")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await admin.GetAsync("/api/subscriptions/expiring")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]

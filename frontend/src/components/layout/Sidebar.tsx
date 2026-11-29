@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router'
 import { NAV_ITEMS } from '@/app/navigation'
 import { Button } from '@/components/ui'
+import { featureOn, useSubscription } from '@/features/subscription/api'
 import { cn } from '@/lib/cn'
 import { hasAnyRole, useAuthStore } from '@/stores/auth'
 
@@ -15,7 +16,10 @@ interface SidebarProps {
 export function Sidebar({ open, onClose }: SidebarProps) {
   const { t } = useTranslation()
   const user = useAuthStore((state) => state.user)
-  const items = NAV_ITEMS.filter((item) => hasAnyRole(user, item.roles))
+  const plan = useSubscription().data
+  const items = NAV_ITEMS.filter(
+    (item) => hasAnyRole(user, item.roles) && (!item.feature || featureOn(plan, item.feature)),
+  )
 
   return (
     <>

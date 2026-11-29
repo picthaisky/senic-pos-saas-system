@@ -112,6 +112,8 @@ Role ที่ใช้: `Admin`, `Owner`, `Cashier`, `Viewer`
 - ตัวนับอยู่ใน memory ของ API: หายเมื่อ restart และไม่แชร์ข้าม instance (ปัจจุบันรัน instance เดียว)
 - หลัง reverse proxy API อ่าน IP จริงจาก `X-Forwarded-For` เฉพาะที่มาจากเครือข่ายที่ไว้ใจ
   (`ForwardedHeaders:TrustedNetworks`, `ForwardedHeaders:ForwardLimit`) ถ้าตั้งจำนวน proxy ผิด ทุกคนจะถูกนับเป็น IP เดียวกัน
+  เมื่อตั้ง `TrustedNetworks` แล้ว รายการนั้นคือทั้งหมดที่เชื่อ (ไม่รวม loopback ของค่าเริ่มต้น) stack ของ production
+  เชื่อเฉพาะ network ของ stack เอง (`STACK_SUBNET`) ไม่ใช่ `senic-internal` ที่ stack อื่นอยู่ด้วย
 
 ### เปลี่ยนรหัสผ่านของตัวเอง ✅
 
@@ -149,6 +151,9 @@ Role ที่ใช้: `Admin`, `Owner`, `Cashier`, `Viewer`
 - ปิดการใช้งาน หรือ reset รหัสผ่าน จะยกเลิก refresh token ทั้งหมดของผู้ใช้นั้นทันที
   access token ที่ออกไปแล้วยังใช้ได้จนหมดอายุ (ไม่เกิน 15 นาที)
 - `409` เมื่อผู้จัดการพยายามเปลี่ยนบทบาทหรือปิดบัญชีของตัวเอง และเมื่อการแก้จะทำให้ร้านไม่เหลือ `Owner` ที่ใช้งานอยู่
+- `403` (`admin_role_restricted`) เมื่อผู้ที่ไม่ใช่ `Admin` สร้างผู้ใช้ role `Admin` เปลี่ยนผู้ใช้เป็น `Admin` หรือ reset รหัสผ่านของ `Admin` (`Owner` ทำสามอย่างนี้ไม่ได้)
+- `Admin` มีสิทธิ์เฉพาะในร้านของตัวเอง ไม่มี endpoint ใดของ `/api` ที่เห็นหรือแก้ข้อมูลของร้านอื่น
+- `409` (`user_limit_reached`, `params.limit`) เมื่อเพิ่มผู้ใช้หรือเปิดใช้งานผู้ใช้กลับมาเกิน `max_users` ของแพ็กเกจ (เฉพาะเมื่อเปิด enforcement ดู §7)
 - ยังไม่มีการลบผู้ใช้ ใช้การปิดการใช้งานแทน เพื่อให้บิลเก่ายังอ้างถึงผู้ขายได้
 
 ## 3. Inventory
@@ -484,28 +489,115 @@ Frontend เปลี่ยนมาใช้ชื่อ field ของ backen
 
 ## 7. Subscriptions และ Health
 
-| Method | Path                               | Role                | สถานะ                                             |
-| ------ | ---------------------------------- | ------------------- | ------------------------------------------------- |
-| GET    | `/api/subscriptions/current`       | Admin, Owner        | ✅                                                |
-| POST   | `/api/subscriptions/current/renew` | Owner               | ✅                                                |
-| POST   | `/api/subscriptions`               | ผู้ดูแลระบบ (platform) | ✅ ไม่ได้ใช้จาก frontend นี้                           |
-| GET    | `/api/subscriptions/expiring`      | ผู้ดูแลระบบ (platform) | ✅ ไม่ได้ใช้จาก frontend นี้                           |
-| GET    | `/health`                          | ไม่ต้อง login         | ✅ ตัวแอปทำงาน (liveness) และบอก `version`         |
-| GET    | `/health/ready`                    | ไม่ต้อง login         | ✅ ต่อฐานข้อมูลได้ ถ้าไม่ได้ตอบ `503` ใช้ตัวนี้กับระบบเฝ้าระวัง |
+| Method | Path                         | Role        | สถานะ                                             |
+| ------ | ---------------------------- | ----------- | ------------------------------------------------- |
+| GET    | `/api/subscriptions/current` | ทุก role     | ✅ แพ็กเกจของร้านตัวเอง อ่านอย่างเดียว                  |
+| GET    | `/api/announcements`         | ทุก role     | ✅ ประกาศจากผู้ให้บริการที่ร้านตัวเองเห็นตอนนี้ (ด้านล่าง)     |
+| GET    | `/health`                    | ไม่ต้อง login | ✅ ตัวแอปทำงาน (liveness) และบอก `version`         |
+| GET    | `/health/ready`              | ไม่ต้อง login | ✅ ต่อฐานข้อมูลได้ ถ้าไม่ได้ตอบ `503` ใช้ตัวนี้กับระบบเฝ้าระวัง |
 
-หน้า "แพ็กเกจของร้าน" แสดงผลของ `GET /api/subscriptions/current` แบบอ่านอย่างเดียว (`404` = ร้านยังไม่มีข้อมูลแพ็กเกจ ซึ่งเป็นสถานะของร้านที่สร้างจาก bootstrap)
-ยังไม่มีปุ่มต่ออายุ เพราะ `POST /api/subscriptions/current/renew` ต่ออายุหนึ่งเดือนทันทีโดยไม่มีการชำระเงิน
+แพ็กเกจถูกสร้าง ต่ออายุ และเปลี่ยนที่ senic-tenants-platform ซึ่งส่งผลมาทาง integration API (ด้านล่าง)
+`POST /api/subscriptions`, `GET /api/subscriptions/expiring` และ `POST /api/subscriptions/current/renew` ถูกลบแล้ว (`404`)
+ตาราง `Subscriptions` เดิมยังอยู่ในฐานข้อมูลแต่ไม่มีโค้ดใดใช้ ร้านที่มีแถวในตารางนั้นได้ entitlement `version` 0 ตอน migrate (ไม่มี limit, มีทุก feature)
+
+```jsonc
+// GET /api/subscriptions/current  (404 = ร้านยังไม่มีแพ็กเกจในระบบ)
+{
+  "planCode": "pro",
+  "planName": "Pro",
+  "status": "Active", // Trial | Active | PastDue | Suspended | Cancelled | Expired
+  "validUntil": "2027-01-31T00:00:00Z", // null = ไม่มีวันสิ้นสุด
+  "daysUntilExpiry": 63, // ติดลบเมื่อเลยแล้ว, null เมื่อไม่มีวันสิ้นสุด
+  "limits": { "max_users": 5, "max_products": -1 }, // -1 = ไม่จำกัด
+  "features": ["reports_export", "audit_log"],
+  "usage": { "max_users": 3, "max_products": 120 },
+  "enforced": false, // PlatformIntegration:EnforceEntitlements
+}
+```
+
+### สิ่งที่แพ็กเกจควบคุม (enforcement) ✅
+
+ทั้งหมดนี้ทำงานเฉพาะเมื่อ `PlatformIntegration:EnforceEntitlements=true` (ค่าเริ่มต้น `false` = ทำงานเหมือนก่อนมีแพ็กเกจทุกอย่าง)
+
+| สิ่งที่ตรวจ                                                                                     | เมื่อไม่ผ่าน                                              |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Login และ refresh: ต้องมี entitlement สถานะ Trial, Active หรือ PastDue และยังไม่เลย `blockAfter` | `403` `subscription_inactive` (login ตรวจหลังรหัสผ่านถูก) |
+| `max_users`: ผู้ใช้ที่ใช้งานอยู่ เมื่อเพิ่มหรือเปิดใช้งานกลับ                                               | `409` `user_limit_reached`                            |
+| `max_products`: จำนวนสินค้า เมื่อสร้างและนำเข้าจากไฟล์ (รวม `dryRun`)                              | `409` `product_limit_reached`                         |
+| `reports_export`: `GET /api/reports/sales.xlsx`                                             | `403` `feature_not_in_plan`                           |
+| `item_import`: `POST /api/inventory/import`                                                 | `403` `feature_not_in_plan`                           |
+| `audit_log`: `GET /api/audit-logs` (ยังบันทึกเสมอ)                                             | `403` `feature_not_in_plan`                           |
+| `push_notifications`: `POST /api/push/subscriptions` และการส่ง push                          | `403` `feature_not_in_plan` / ไม่ส่ง                    |
+
+การนับเทียบ limit กับการบันทึกของใหม่ทำใน transaction เดียวที่ถือ advisory lock ของ PostgreSQL ต่อร้านต่อ limit
+request ที่มาพร้อมกันจึงผ่านทีละตัว และไม่มีทางรวมกันเกิน limit (รวมการนำเข้าไฟล์หลายไฟล์พร้อมกัน)
+
+Frontend ซ่อนปุ่มและเมนูของ feature ที่แพ็กเกจไม่มีเมื่อ `enforced` เป็น `true`
+
+### Integration API สำหรับ senic-tenants-platform ✅
+
+สัญญาอยู่ที่ `senic-tenants-platform/contracts/product-integration.v1.yaml` และกฎการเข้าถึงที่ `docs/integration-security.md` ของ repo นั้น
+Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อยู่ใน Swagger และไม่ใช้ JWT
+
+| Method | Path                          | คำอธิบาย                                                                                                                                                                |
+| ------ | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/capabilities`               | `product` = `pos`, `ownerLoginField` = `email`, `ownerLoginScope` = `tenant`, limit/feature ด้านบน, `supportsImpersonation` = `false`, `supportsAnnouncements` = `true` |
+| GET    | `/tenants?page=&pageSize=`    | ร้านทั้งหมด (เก่าไปใหม่) พร้อม entitlement                                                                                                                                   |
+| GET    | `/tenants/{id}`               | ร้านเดียว, `404` `tenant_not_found`                                                                                                                                      |
+| PUT    | `/tenants/{id}`               | สร้าง (`201`: ร้าน, ShopSettings, ผู้ใช้ Owner ใน transaction เดียว) หรือแก้เฉพาะข้อมูลร้าน (`200`) ส่งซ้ำได้ผลเท่าเดิม                                                                |
+| PUT    | `/tenants/{id}/entitlement`   | เก็บเมื่อ `version` สูงกว่าที่มี และตอบ entitlement ที่ใช้อยู่เสมอ (`200`)                                                                                                          |
+| GET    | `/tenants/{id}/usage`         | `metrics`: `max_users` (ผู้ใช้ที่ใช้งานอยู่), `max_products` (สินค้า)                                                                                                            |
+| POST   | `/tenants/{id}/impersonation` | `501` `impersonation_not_supported`                                                                                                                                    |
+| GET    | `/announcements`              | `{ "items": [...] }` ประกาศทั้งหมดที่ platform ส่งมาและยังไม่ถอน (รวมที่ยังไม่ถึงเวลาหรือหมดเวลาแล้ว)                                                                                |
+| PUT    | `/announcements/{id}`         | เก็บเมื่อ `version` สูงกว่าที่มี (หรือยังไม่มี) และตอบประกาศที่ถืออยู่เสมอ (`200`) `id` ใน body ต้องตรงกับใน path                                                                         |
+| DELETE | `/announcements/{id}`         | ถอนประกาศ `204` เสมอ รวมถึง id ที่ไม่มี                                                                                                                                     |
+
+- ตอบเฉพาะบน internal port (`PlatformIntegration:InternalPort`, ค่าเริ่มต้น `8081`) จากที่อยู่ใน `AllowedNetworks` (ดูจาก TCP peer จริง ไม่ใช่ `X-Forwarded-For`) ไม่ผ่านข้อใด → `404` เหมือน path ที่ไม่มี
+- `X-Platform-Key` ต้องตรงกับ SHA-256 (hex ตัวเล็ก) ตัวใดตัวหนึ่งใน `KeyHashes` ไม่เช่นนั้น `401` `invalid_platform_key` ถ้าไม่ได้ตั้ง hash เลย ทุก request ได้ `404`
+- Internal port ตอบเฉพาะ integration API และ `/health` ส่วน `/api` และ `/hubs` ได้ `404` บน port นั้น nginx ของ frontend ตอบ `404` ให้ `/internal/` เสมอ
+- การเขียนบันทึกลง audit log ของร้านพร้อม `X-Platform-Actor` (ในคำตอบของ `GET /api/audit-logs` เป็น `byPlatform: true` และ `userId` ว่าง)
+- `owner.email` ซ้ำกับผู้ใช้ของร้านอื่นได้ (อีเมลไม่ซ้ำเฉพาะในร้านเดียวกัน) จึงไม่มีกรณี `409 owner_login_taken` ผู้ใช้ login ด้วยรหัสร้าน (tenant id) + อีเมล
+  capabilities จึงตอบ `ownerLoginScope: "tenant"` เพื่อให้ platform แสดง tenant id ให้เจ้าของร้าน
+
+### ประกาศจากผู้ให้บริการ ✅
+
+ประกาศมาจาก senic-tenants-platform เท่านั้น (POS ไม่มีประกาศของตัวเอง) เก็บในตาราง `PlatformAnnouncements` และไม่มี endpoint ใดใน `/api` ที่เขียนได้
+
+- **body ของ PUT** ตาม schema `Announcement` ของสัญญา: `title` 1–200 ตัวอักษร, `message` 1–2000 (ช่องว่างหรือขึ้นบรรทัดล้วนก็นับ ไม่ตัดออก), `severity` = `Info` | `Warning` | `Critical`,
+  `audience.planCodes` ไม่เกิน 100 รายการ (รายการละไม่เกิน 50), `audience.tenantIds` ไม่เกิน 1000 ไม่ตรง → `400` `invalid_request`
+  เวลาเก็บเป็น UTC ละเอียดถึง microsecond ข้อความเก็บตามที่ได้รับทุกตัวอักษร
+- **ใครเห็น:** ทั้งสองรายการว่าง = ทุกร้าน ไม่เช่นนั้นร้านที่ id อยู่ใน `tenantIds` หรือ `planCode` ของ entitlement ปัจจุบันอยู่ใน `planCodes` (ร้านที่ยังไม่มี entitlement จับคู่ได้ด้วย id เท่านั้น)
+- **เมื่อไร:** `startsAt <= ตอนนี้ < endsAt` (`endsAt` เป็น `null` = จนกว่าจะถอน)
+- การสร้าง แก้ และถอน ถูกบันทึกใน audit log พร้อม `X-Platform-Actor` (`entityType` = `PlatformAnnouncement`) ด้วย tenant id ว่าง (`Guid.Empty`) เพราะไม่ใช่ของร้านใด จึงไม่อยู่ในประวัติของร้านไหน
+
+```jsonc
+// GET /api/announcements  ร้านมาจาก access token เสมอ เรียงจากรุนแรงมากไปน้อย แล้วใหม่ไปเก่า ไม่มี audience ในคำตอบ
+[
+  {
+    "id": "guid",
+    "version": 3, // เพิ่มทุกครั้งที่ platform แก้
+    "title": "ปิดปรับปรุงระบบคืนนี้",
+    "message": "ระบบจะปิดตั้งแต่ 01:00\nถึง 02:00", // plain text ขึ้นบรรทัดใหม่ได้ ห้ามแสดงเป็น HTML
+    "severity": "Warning",
+    "startsAt": "2026-11-29T12:00:00Z",
+    "endsAt": null,
+  },
+]
+```
+
+Frontend แสดงเป็นแถบเหนือทุกหน้า เป็นข้อความล้วน (`white-space: pre-line`) ผู้ใช้ปิดแต่ละประกาศได้ และเครื่องจำไว้ใน `localStorage` ต่อผู้ใช้ตาม id และ `version` ประกาศที่ถูกแก้จึงแสดงอีกครั้ง
+แถบตรวจ `startsAt`/`endsAt` ซ้ำด้วยนาฬิกาของเครื่อง ประกาศที่ถึง `endsAt` จึงหายตรงเวลา แม้ยังไม่ได้ดึงรายการใหม่หรือเครื่องออฟไลน์อยู่
 
 ### ประวัติการแก้ไข (Audit trail) ✅
 
 `GET /api/audit-logs` เฉพาะ `Admin` และ `Owner` เรียงจากใหม่ไปเก่า
 
-| Query        | ความหมาย                                                          |
-| ------------ | ----------------------------------------------------------------- |
-| `entityType` | `InventoryItem`, `Customer`, `Order` หรือ `User` (ไม่ใส่ = ทุกประเภท) |
-| `entityId`   | ใช้คู่กับ `entityType` เพื่อดูประวัติของรายการเดียว                         |
-| `page`       | เริ่มที่ 1 (ค่าเริ่มต้น 1)                                                |
-| `pageSize`   | ค่าเริ่มต้น 20 สูงสุด 100 ค่าที่เกินช่วงถูกปรับให้อยู่ในช่วง                       |
+| Query        | ความหมาย                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `entityType` | `InventoryItem`, `Customer`, `Order`, `User`, `ShopSettings`, `Tenant` หรือ `TenantEntitlement` (ไม่ใส่ = ทุกประเภท) |
+| `entityId`   | ใช้คู่กับ `entityType` เพื่อดูประวัติของรายการเดียว                                                                        |
+| `page`       | เริ่มที่ 1 (ค่าเริ่มต้น 1)                                                                                               |
+| `pageSize`   | ค่าเริ่มต้น 20 สูงสุด 100 ค่าที่เกินช่วงถูกปรับให้อยู่ในช่วง                                                                      |
 
 ```jsonc
 {
@@ -514,7 +606,8 @@ Frontend เปลี่ยนมาใช้ชื่อ field ของ backen
       "id": "guid",
       "createdAt": "2026-11-27T04:10:00Z",
       "userId": "guid",
-      "userName": "สมชาย", // null ถ้าไม่มีบัญชีนี้แล้ว
+      "userName": "สมชาย", // null ถ้าไม่มีบัญชีนี้แล้ว หรือเมื่อ byPlatform เป็น true
+      "byPlatform": false, // true = ผู้ให้บริการ (senic-tenants-platform) เป็นผู้แก้ userId จะว่าง
       "action": "Updated", // Created | Updated | Deleted
       "entityType": "InventoryItem",
       "entityId": "guid",
@@ -538,6 +631,8 @@ Frontend เปลี่ยนมาใช้ชื่อ field ของ backen
 - **บิล:** การเปลี่ยนสถานะ คือการยกเลิกบิล
 - **ผู้ใช้:** เพิ่ม เปลี่ยนชื่อ สิทธิ์ หรือสถานะ และการเปลี่ยนรหัสผ่าน ซึ่งแสดงเป็น `"passwordHash": { "old": "***", "new": "***" }`
   ไม่มีการเก็บรหัสผ่านหรือ hash ในประวัติ
+- **จากผู้ให้บริการ:** การสร้างและแก้ข้อมูลร้าน (`Tenant`) และแพ็กเกจ (`TenantEntitlement`, ฟิลด์ `limits` และ `features` เป็น JSON ที่ได้รับมา)
+  ผ่าน integration API (`byPlatform: true`)
 
 สิ่งที่ไม่ถูกบันทึก: **การขาย** เพราะบิลคือหลักฐานอยู่แล้ว (ผู้ขายถูกเก็บในคอลัมน์ `CreatedBy` ของบิล แต่ยังไม่ส่งออกทาง API)
 สต็อกและแต้มที่เปลี่ยนเพราะการขายหรือการยกเลิกบิลจึงไม่ปรากฏซ้ำ และการแก้ไขที่ไม่มีผู้ใช้ login (เช่นบัญชีแรกจาก bootstrap) ก็ไม่ถูกบันทึก
@@ -622,9 +717,7 @@ Vite dev server และ nginx ของ frontend ตั้ง proxy ให้ 
 
 1. **สูตรภาษี** ยังเป็นของเดิม: ภาษี = ยอดรวมสินค้า × 7% (ปัดเป็น 2 ตำแหน่ง) แล้วค่อยหักส่วนลดท้ายบิล
    ต้องยืนยันว่าควรคิดภาษีหลังหักส่วนลดหรือไม่ และราคาสินค้ารวม VAT แล้วหรือยัง
-2. **Endpoint ข้าม tenant ของ Subscriptions** (`POST /api/subscriptions`, `GET /api/subscriptions/expiring`)
-   ตอนนี้จำกัดที่ role `Admin` ของ tenant ใดก็ได้ ซึ่งยังเห็นข้อมูล subscription ของ tenant อื่น
-   ต้องแยกเป็นสิทธิ์ของผู้ดูแลแพลตฟอร์มก่อนใช้งานจริง
+2. ~~Endpoint ข้าม tenant ของ Subscriptions~~ ถูกลบแล้ว แทนด้วย integration API (§7)
 3. **การจัดการผู้ใช้** ยังไม่มี endpoint สำหรับสร้างหรือแก้ไขผู้ใช้และเปลี่ยนรหัสผ่าน
 4. **Pagination** ทุก list คืน array ทั้งหมด ควรแบ่งหน้าที่ server เมื่อข้อมูลมีหลักพันรายการ
 5. **Receipt PDF** (`GET /api/orders/{id}/receipt`) ยังไม่ได้ทำ

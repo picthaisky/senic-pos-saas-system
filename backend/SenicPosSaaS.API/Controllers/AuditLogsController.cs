@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SenicPosSaaS.API.Auth;
+using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.Services;
 
 namespace SenicPosSaaS.API.Controllers;
@@ -8,6 +9,7 @@ namespace SenicPosSaaS.API.Controllers;
 /// <summary>Who changed what in the signed-in user's shop. Read-only, for managers.</summary>
 [Route("api/audit-logs")]
 [Authorize(Roles = Roles.Managers)]
+[RequiresFeature(PlatformCatalog.Features.AuditLog)]
 public class AuditLogsController : TenantControllerBase
 {
     private readonly IAuditLogService _auditLogs;
@@ -18,7 +20,8 @@ public class AuditLogsController : TenantControllerBase
     }
 
     /// <summary>
-    /// Newest first. <paramref name="entityType"/> is one of InventoryItem, Customer, Order, User;
+    /// Newest first. <paramref name="entityType"/> is one of InventoryItem, Customer, Order, User,
+    /// ShopSettings, or Tenant and TenantEntitlement for what the tenants platform changed;
     /// with <paramref name="entityId"/> it gives the history of one record.
     /// </summary>
     [HttpGet]

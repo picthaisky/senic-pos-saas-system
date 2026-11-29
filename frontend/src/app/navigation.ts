@@ -11,6 +11,7 @@ import {
   UserCog,
   Users,
 } from 'lucide-react'
+import type { FeatureKey } from '@/features/subscription/api'
 import { hasAnyRole, type Role, type User } from '@/stores/auth'
 
 export interface NavItem {
@@ -29,6 +30,8 @@ export interface NavItem {
   icon: LucideIcon
   /** Roles allowed to open the page; omitted means every signed-in user. */
   roles?: readonly Role[]
+  /** The feature of the shop's plan the page belongs to; it is left out of the menu without it. */
+  feature?: FeatureKey
 }
 
 /**
@@ -54,7 +57,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { path: '/inventory', labelKey: 'nav.inventory', icon: Package, roles: ['Admin', 'Owner'] },
   { path: '/customers', labelKey: 'nav.customers', icon: Users, roles: ['Admin', 'Owner'] },
   { path: '/users', labelKey: 'nav.users', icon: UserCog, roles: ['Admin', 'Owner'] },
-  { path: '/audit', labelKey: 'nav.audit', icon: History, roles: ['Admin', 'Owner'] },
+  {
+    path: '/audit',
+    labelKey: 'nav.audit',
+    icon: History,
+    roles: ['Admin', 'Owner'],
+    feature: 'audit_log',
+  },
   {
     path: '/settings',
     labelKey: 'nav.settings',

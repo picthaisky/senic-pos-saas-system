@@ -24,6 +24,7 @@ import {
   Select,
 } from '@/components/ui'
 import type { SortState } from '@/components/ui/DataTable'
+import { useFeature } from '@/features/subscription/api'
 import { errorMessage } from '@/lib/api'
 import { type CsvColumn, datedFilename, downloadCsv } from '@/lib/export-csv'
 import { formatCurrency, formatNumber } from '@/lib/format'
@@ -42,6 +43,7 @@ import { type InventoryItem, isLowStock } from '../types'
 
 export function InventoryPage() {
   const { t } = useTranslation()
+  const canImport = useFeature('item_import')
 
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
@@ -222,10 +224,12 @@ export function InventoryPage() {
               {!exporting && <Download className="size-5" />}
               {t('common.exportCsv')}
             </Button>
-            <Button variant="secondary" onClick={() => setImporting(true)}>
-              <FileUp className="size-5" />
-              {t('import.open')}
-            </Button>
+            {canImport && (
+              <Button variant="secondary" onClick={() => setImporting(true)}>
+                <FileUp className="size-5" />
+                {t('import.open')}
+              </Button>
+            )}
             <Button onClick={() => setEditing('new')}>
               <Plus className="size-5" />
               {t('inventory.addItem')}

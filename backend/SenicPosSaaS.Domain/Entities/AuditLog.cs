@@ -10,8 +10,13 @@ namespace SenicPosSaaS.Domain.Entities;
 /// </summary>
 public class AuditLog : TenantEntity
 {
-    /// <summary>Who made the change.</summary>
+    /// <summary>Who made the change. <see cref="Guid.Empty"/> when it was not a user of the shop (see <see cref="Actor"/>).</summary>
     public Guid UserId { get; set; }
+    /// <summary>
+    /// For a change made through the tenants platform: who caused it there (the X-Platform-Actor
+    /// header: an admin's email, or "system"). Null for a change by a user of the shop.
+    /// </summary>
+    public string? Actor { get; set; }
     public AuditAction Action { get; set; }
     /// <summary>What kind of thing changed, e.g. "InventoryItem".</summary>
     public string EntityType { get; set; } = string.Empty;
