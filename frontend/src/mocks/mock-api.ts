@@ -48,6 +48,11 @@ let mockPassword: string | null = null
 
 const unauthorized: MockResult = { status: 401, data: { title: 'Unauthorized', status: 401 } }
 
+const recoveryLinkInvalid: MockResult = {
+  status: 400,
+  data: { title: 'Bad Request', status: 400, code: 'recovery_link_invalid' },
+}
+
 const authRoutes: MockRoute[] = [
   [
     'POST',
@@ -101,6 +106,31 @@ const authRoutes: MockRoute[] = [
       mockPassword = newPassword
       return { status: 204 }
     },
+  ],
+  // Any link works, except one whose token is "invalid".
+  [
+    'POST',
+    '/auth/owner-recovery/check',
+    ({ body }) =>
+      (body as { token: string }).token === 'invalid'
+        ? recoveryLinkInvalid
+        : {
+            status: 200,
+            data: {
+              shopName: 'ร้านสมชาย',
+              name: 'สมชาย ใจดี',
+              email: 'owner@shop.test',
+              expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+            },
+          },
+  ],
+  [
+    'POST',
+    '/auth/owner-recovery/complete',
+    ({ body }) =>
+      (body as { token: string }).token === 'invalid'
+        ? recoveryLinkInvalid
+        : { status: 200, data: { shopCode: 'K7RM-4WXC', email: 'owner@shop.test' } },
   ],
   [
     'GET',

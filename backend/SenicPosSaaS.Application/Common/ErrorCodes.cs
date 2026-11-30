@@ -49,6 +49,8 @@ public static class ErrorCodes
     public const string TooManySignInAttempts = "too_many_sign_in_attempts";
     /// <summary>Only an Admin may create an Admin, make someone one, or reset an Admin's password.</summary>
     public const string AdminRoleRestricted = "admin_role_restricted";
+    /// <summary>A recovery link that is unknown, used, replaced or expired: always this one code.</summary>
+    public const string RecoveryLinkInvalid = "recovery_link_invalid";
 
     // The shop's plan (what the tenants platform allows; only when enforcement is on)
     /// <summary>Sign-in refused: no plan on record, or it is suspended, cancelled or expired.</summary>

@@ -1,0 +1,4 @@
+# Copies of the tenants platform's files (contracts/README.md): committed and checked out exactly as
+# they are there, so that the three copies stay the same file.
+contracts/product-integration.v1.yaml text eol=lf
+contracts/tools/* text eol=lf

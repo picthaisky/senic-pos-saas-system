@@ -195,6 +195,8 @@ The API will be available at:
 Every endpoint except `/health` and `/api/auth/*` needs an access token. The Development seed
 creates one user per role in the demo tenant `11111111-1111-1111-1111-111111111111`:
 `admin@demo.test`, `owner@demo.test`, `cashier@demo.test` and `viewer@demo.test`.
+Sign in with that tenant id or with the shop code: `DEMO-SHOP` in a newly seeded database, a
+random one (shown under Shop settings) in an older database.
 Their password is the `Seed:DemoPassword` value in `SenicPosSaaS.API/appsettings.Development.json`.
 
 In Swagger UI call `POST /api/auth/login`, copy `accessToken` from the response and paste it
@@ -208,6 +210,7 @@ into **Authorize**.
 | `Cors__AllowedOrigins__0` | Origin of the frontend when it is served from a different origin than the API. |
 | `Database__MigrateOnStartup` | `true` applies pending migrations when the API starts. For single-instance deployments only. |
 | `Bootstrap__TenantId`, `Bootstrap__OwnerEmail`, `Bootstrap__OwnerPassword` | Creates the first Owner of a tenant that has no users yet (password 12+ characters). Remove the password afterwards. |
+| `OwnerRecovery__PublicUrl` | Public https address of the app, for owner recovery links. Optional: without it no such links are made. `OwnerRecovery__LinkMinutes` (default 30) sets how long they work. |
 | `Business__TimeZone` | Time zone used for report days and date filters. Default `Asia/Bangkok`. |
 | `Push__PublicKey`, `Push__PrivateKey` | VAPID key pair for push notifications. Optional: without them push is off and everything else works. |
 | `Push__Subject` | Contact for the push services, e.g. `mailto:admin@your-domain`. Required with the keys. |

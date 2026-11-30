@@ -111,6 +111,9 @@ public class EntitlementService : IEntitlementService
         var entitlement = await FindAsync(tenantId, cancellationToken);
         if (entitlement == null) return null;
 
+        // One moment and one reading of the switch for the whole answer, so it cannot disagree with itself.
+        var now = DateTime.UtcNow;
+        var enforced = _settings.EnforceEntitlements;
         var features = ReadFeatures(entitlement.Features);
         return new CurrentSubscriptionDto
         {
@@ -118,11 +121,13 @@ public class EntitlementService : IEntitlementService
             PlanName = entitlement.PlanName,
             Status = entitlement.Status,
             ValidUntil = AsUtc(entitlement.ValidUntil),
-            DaysUntilExpiry = entitlement.ValidUntil is { } end ? (int)Math.Floor((end - DateTime.UtcNow).TotalDays) : null,
+            DaysUntilExpiry = entitlement.ValidUntil is { } end ? (int)Math.Floor((end - now).TotalDays) : null,
+            BlockAfter = AsUtc(entitlement.BlockAfter),
             Limits = PlatformCatalog.LimitKeys.ToDictionary(k => k.Key, k => LimitOf(entitlement, k.Key) ?? -1),
             Features = PlatformCatalog.FeatureKeys.Select(k => k.Key).Where(features.Contains).ToList(),
             Usage = await GetUsageAsync(tenantId, cancellationToken),
-            Enforced = _settings.EnforceEntitlements
+            Enforced = enforced,
+            MayWork = !enforced || AllowsWork(entitlement, now)
         };
     }
 

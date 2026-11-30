@@ -35,28 +35,33 @@ public class AuthController : ControllerBase
 
     [HttpPost("login")]
     [AllowAnonymous]
+    [IgnoreSignedInUser]
     [EnableRateLimiting(LoginProtectionOptions.RateLimitPolicy)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<AuthResponseDto>> Login([FromBody] LoginRequestDto request, CancellationToken cancellationToken)
     {
+        // First the shop, so that failures count for it whether its code or its id was typed.
+        var shop = await _authService.FindShopAsync(request.TenantId, cancellationToken);
+
         // Checked before the password, so a locked account cannot be guessed at any further.
-        if (_loginAttempts.IsLocked(request.TenantId, request.Email, out var retryAfter))
+        if (_loginAttempts.IsLocked(shop.Key, request.Email, out var retryAfter))
         {
             Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString("0");
             return this.CodedProblem(StatusCodes.Status429TooManyRequests, ErrorCodes.TooManySignInAttempts, "Too many failed sign-in attempts. Try again later.");
         }
 
-        var result = await _authService.LoginAsync(request, cancellationToken);
+        var result = await _authService.LoginAsync(shop, request.Email, request.Password, cancellationToken);
         if (result == null)
         {
-            _loginAttempts.RecordFailure(request.TenantId, request.Email);
-            _logger.LogWarning("Failed login for tenant {TenantId}", request.TenantId);
-            return this.CodedProblem(StatusCodes.Status401Unauthorized, ErrorCodes.SignInFailed, "Incorrect tenant, email or password.");
+            _loginAttempts.RecordFailure(shop.Key, request.Email);
+            // Not what was typed: people put passwords in the wrong field.
+            _logger.LogWarning("Failed login for tenant {TenantId}", shop.TenantId);
+            return this.CodedProblem(StatusCodes.Status401Unauthorized, ErrorCodes.SignInFailed, "Incorrect shop code, email or password.");
         }
 
-        _loginAttempts.RecordSuccess(request.TenantId, request.Email);
+        _loginAttempts.RecordSuccess(shop.Key, request.Email);
         SetRefreshCookie(result);
         return Ok(result.Response);
     }

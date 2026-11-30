@@ -1,15 +1,15 @@
 import { Eye, EyeOff } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useSearchParams } from 'react-router'
+import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { HOME_PATH } from '@/app/navigation'
 import { Button, Input } from '@/components/ui'
 import { errorMessage, getStatus } from '@/lib/api'
 import { env } from '@/lib/env'
 import { useAuthStore } from '@/stores/auth'
 import { authApi } from '../api'
+import { rememberedShop, rememberShop } from '../shop-code'
 
-const TENANT_KEY = 'senic.tenantId'
 const MIN_PASSWORD_LENGTH = 6
 
 /** Only same-origin paths are accepted, so a crafted link cannot redirect off-site after login. */
@@ -23,9 +23,12 @@ export function LoginPage() {
   const status = useAuthStore((state) => state.status)
   const setSession = useAuthStore((state) => state.setSession)
 
-  // The tenant rarely changes on a given device, so remember it between visits.
-  const [tenantId, setTenantId] = useState(() => localStorage.getItem(TENANT_KEY) ?? '')
-  const [email, setEmail] = useState('')
+  // The shop rarely changes on a given device, so it is remembered between visits: its code,
+  // or the tenant id that devices used before shops had codes.
+  const [shop, setShop] = useState(rememberedShop)
+  // The page that follows a password recovery passes the email on.
+  const { state } = useLocation()
+  const [email, setEmail] = useState(() => (state as { email?: string } | null)?.email ?? '')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -47,14 +50,14 @@ export function LoginPage() {
     setError(null)
     try {
       const session = await authApi.login({
-        tenantId: tenantId.trim(),
+        tenantId: shop.trim(),
         email: email.trim(),
         password,
       })
-      localStorage.setItem(TENANT_KEY, tenantId.trim())
+      rememberShop(shop.trim())
       setSession(session) // re-renders into the <Navigate> above
     } catch (err) {
-      // 400 = the tenant id or email is malformed; to the user that is the same mistake as a 401.
+      // 400 = the shop code or email is malformed; to the user that is the same mistake as a 401.
       const status = getStatus(err)
       // 429 = too many wrong passwords for this account, or too many requests from this network.
       // 403 = the password was right, but the shop's plan does not let it work now: say why.
@@ -87,11 +90,16 @@ export function LoginPage() {
             </p>
           )}
           <Input
-            label={t('auth.tenantId')}
-            name="tenantId"
-            value={tenantId}
-            onChange={(event) => setTenantId(event.target.value)}
+            label={t('auth.shopCode')}
+            name="shopCode"
+            value={shop}
+            onChange={(event) => setShop(event.target.value)}
+            hint={t('auth.shopCodeHint')}
             autoComplete="organization"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={100}
             required
           />
           <Input
@@ -128,6 +136,8 @@ export function LoginPage() {
             {t('auth.submit')}
           </Button>
         </form>
+
+        <p className="mt-4 text-center text-sm text-muted">{t('auth.forgotPassword')}</p>
 
         {env.useMocks && (
           <p className="mt-6 rounded-lg bg-warning/10 px-3 py-2 text-xs text-muted">

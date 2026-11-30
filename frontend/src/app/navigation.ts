@@ -81,6 +81,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
 /** The app root. It redirects each user to their own start page (see `startPathFor`). */
 export const HOME_PATH = '/'
 export const LOGIN_PATH = '/auth/login'
+/** Where recovery links lead. The API builds them (OwnerRecoverySettings.PagePath): keep both the same. */
+export const RECOVERY_PATH = '/auth/recovery'
 
 /** The first page in the menu that the user may open: Dashboard for most, POS for a cashier. */
 export function startPathFor(user: User | null): string {

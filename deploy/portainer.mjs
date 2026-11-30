@@ -4,12 +4,15 @@
 //   node deploy/portainer.mjs create        Create the Git-based stack (once).
 //   node deploy/portainer.mjs deploy        Redeploy it: through the API if PORTAINER_API_KEY is
 //                                           set, otherwise through PORTAINER_WEBHOOK_URL.
-//   node deploy/portainer.mjs wait-healthy  Wait until HEALTH_URL reports the expected version.
+//   node deploy/portainer.mjs preflight     Say whether there is anything to deploy to, and refuse
+//                                           a deployment whose result could not be verified.
+//   node deploy/portainer.mjs wait-healthy  Wait until HEALTH_URL reports EXPECTED_VERSION.
 //
 // Everything is configured through environment variables; see deploy/README.md.
 // Secret values are never printed.
 
 import { randomUUID } from 'node:crypto'
+import { appendFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 /** Variables of deploy/docker-compose.yml. They are copied from the environment into the stack. */
@@ -32,6 +35,11 @@ export const STACK_VARIABLES = [
   'ENFORCE_ENTITLEMENTS',
   'STACK_SUBNET',
   'TRUSTED_PROXY_NETWORK',
+  'PUBLIC_URL',
+  'OWNER_RECOVERY_LINK_MINUTES',
+  'LOG_DRIVER',
+  'LOG_MAX_SIZE',
+  'LOG_MAX_FILE',
 ]
 
 /** Without these the stack cannot start, so `create` refuses to run. */
@@ -206,10 +214,51 @@ export async function deploy(env, options = {}) {
   )
 }
 
-/** Polls GET HEALTH_URL until it answers 200 and, if EXPECTED_VERSION is set, reports that version. */
+/**
+ * Before a deployment: false when there is nothing to deploy with. Throws when there is, but
+ * the deployment could not be carried out or its result not be verified, so that this is found
+ * out before anything changes.
+ */
+export function canDeploy(env) {
+  const viaApi = !!env.PORTAINER_API_KEY?.trim()
+  if (!viaApi && !env.PORTAINER_WEBHOOK_URL?.trim()) return false
+
+  const missing = [...(viaApi ? ['PORTAINER_URL'] : []), 'HEALTH_URL', 'EXPECTED_VERSION'].filter(
+    (name) => !env[name]?.trim(),
+  )
+  if (missing.length > 0) {
+    throw new DeployError(
+      `Nothing was redeployed: deployment is set up, but not set: ${missing.join(', ')}. ` +
+        'HEALTH_URL and the version to expect are what show that the new version is running.',
+    )
+  }
+  return true
+}
+
+/** `canDeploy` for GitHub Actions: the output "configured", and when it is false a clear message. */
+export async function preflight(env, { log = console.log, append = appendFileSync } = {}) {
+  const configured = canDeploy(env)
+  if (env.GITHUB_OUTPUT) append(env.GITHUB_OUTPUT, `configured=${configured}\n`)
+  if (configured) {
+    log(`Deploying version ${env.EXPECTED_VERSION.trim()}; it will be verified afterwards.`)
+    return true
+  }
+
+  const message =
+    'Nothing was deployed. The images were built and pushed, but neither PORTAINER_API_KEY nor ' +
+    'PORTAINER_WEBHOOK_URL is set, so the running stack was not touched. See deploy/README.md.'
+  log(`::warning title=Nothing was deployed::${message}`)
+  if (env.GITHUB_STEP_SUMMARY) append(env.GITHUB_STEP_SUMMARY, `## Nothing was deployed\n\n${message}\n`)
+  return false
+}
+
+/**
+ * Polls GET HEALTH_URL until it answers 200 and reports EXPECTED_VERSION. Both are required: an
+ * answer from whatever version happens to be running proves nothing.
+ */
 export async function waitHealthy(env, { fetchImpl = fetch, log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const url = required(env, 'HEALTH_URL')
-  const expected = env.EXPECTED_VERSION?.trim()
+  const expected = required(env, 'EXPECTED_VERSION')
   const timeoutMs = Number(env.HEALTH_TIMEOUT_SECONDS || 300) * 1000
   const deadline = Date.now() + timeoutMs
   let last = 'no answer yet'
@@ -219,11 +268,11 @@ export async function waitHealthy(env, { fetchImpl = fetch, log = console.log, s
       const response = await fetchImpl(url)
       if (response.ok) {
         const body = await response.json().catch(() => ({}))
-        if (!expected || body.version === expected) {
-          log(`Healthy${expected ? `, running version ${expected}` : ''}.`)
+        if (body?.version === expected) {
+          log(`Healthy, running version ${expected}.`)
           return
         }
-        last = `still running version ${body.version}`
+        last = `still running version ${body?.version}`
       } else {
         last = `HTTP ${response.status}`
       }
@@ -231,13 +280,13 @@ export async function waitHealthy(env, { fetchImpl = fetch, log = console.log, s
       last = error.cause?.message ?? error.message
     }
     if (Date.now() >= deadline) {
-      throw new DeployError(`${url} did not become healthy${expected ? ` on version ${expected}` : ''} within ${timeoutMs / 1000}s (${last}).`)
+      throw new DeployError(`${url} did not become healthy on version ${expected} within ${timeoutMs / 1000}s (${last}).`)
     }
     await sleep(5000)
   }
 }
 
-const commands = { create: createStack, deploy, 'wait-healthy': waitHealthy }
+const commands = { create: createStack, preflight, deploy, 'wait-healthy': waitHealthy }
 
 // Run only when executed directly, not when imported by the tests.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

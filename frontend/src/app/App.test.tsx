@@ -17,7 +17,7 @@ describe('App sign-in flow', () => {
 
     // No refresh cookie yet, so the startup check lands on the login page.
     await screen.findByRole('form', { name: i18n.t('auth.title') })
-    fireEvent.change(screen.getByLabelText(i18n.t('auth.tenantId')), {
+    fireEvent.change(screen.getByLabelText(i18n.t('auth.shopCode')), {
       target: { value: 'shop-1' },
     })
     fireEvent.change(screen.getByLabelText(i18n.t('auth.email')), {
@@ -47,7 +47,7 @@ describe('App sign-in flow', () => {
     render(<App />)
 
     await screen.findByRole('form', { name: i18n.t('auth.title') })
-    fireEvent.change(screen.getByLabelText(i18n.t('auth.tenantId')), {
+    fireEvent.change(screen.getByLabelText(i18n.t('auth.shopCode')), {
       target: { value: 'shop-1' },
     })
     fireEvent.change(screen.getByLabelText(i18n.t('auth.email')), {

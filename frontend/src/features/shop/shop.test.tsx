@@ -3,7 +3,7 @@ import { customersApi } from '@/features/customers/api'
 import { useCartStore } from '@/features/pos/cart-store'
 import i18n from '@/i18n'
 import { api } from '@/lib/api'
-import { mockShopSettings } from '@/mocks/mock-data'
+import { mockLoginCode, mockShopSettings } from '@/mocks/mock-data'
 import { useNetworkStore } from '@/stores/network'
 import { renderApp } from '@/test/render-app'
 import { DEFAULT_SHOP_SETTINGS } from './api'
@@ -60,6 +60,31 @@ describe('shop settings page', () => {
     expect(await screen.findByText(t('settings.taxIdInvalid'))).toBeInTheDocument()
     expect(put).not.toHaveBeenCalled()
     put.mockRestore()
+  })
+
+  it('shows the shop code and copies it', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    renderApp('/settings')
+
+    expect(await screen.findByRole('heading', { name: t('settings.shopCode') })).toBeInTheDocument()
+    expect(screen.getByText('K7RM-4WXC')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: t('settings.copyShopCode') }))
+
+    expect(await screen.findByText(t('settings.shopCodeCopied'))).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('K7RM-4WXC')
+    Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  it('shows the tenant id of a shop that has no code, and says when it cannot be copied', async () => {
+    mockLoginCode.current = null
+    renderApp('/settings')
+
+    expect(await screen.findByText('t1')).toBeInTheDocument()
+    // jsdom has no clipboard, like a page without https.
+    fireEvent.click(screen.getByRole('button', { name: t('settings.copyShopCode') }))
+    expect(await screen.findByText(t('settings.shopCodeNotCopied'))).toBeInTheDocument()
+    mockLoginCode.current = 'K7RM-4WXC'
   })
 
   it('is closed to a cashier', async () => {

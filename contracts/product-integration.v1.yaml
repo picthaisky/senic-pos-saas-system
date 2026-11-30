@@ -1,0 +1,803 @@
+openapi: 3.1.0
+info:
+  title: Senic Product Integration API
+  version: 1.1.0
+  description: |
+    The API every Senic product (Billing Next, POS SaaS, ...) exposes so that
+    senic-tenants-platform can manage its tenants. The platform is always the
+    caller. Read `docs/integration-security.md` for the transport rules: the
+    dedicated internal port, the IP allow-list and the service key.
+
+    Versions. `info.version` is this file's own version: 1.1.0 adds to
+    1.0.0 and takes nothing away (`TenantState.loginCode`, owner recovery,
+    and the limits, errors and status codes below written down as the
+    products really answer). A product names the contract it implements in
+    `Capabilities.contractVersion` as `major.minor`. The platform accepts
+    every `1.x` and refuses any other major version; it uses an optional
+    operation only when the product's capability flag for it is true.
+
+    Rules that apply to every operation:
+    * JSON bodies are camelCase; enums are strings; times are ISO-8601 UTC.
+    * Errors are RFC 7807 problem details (`application/problem+json`) with
+      an extra `code` string. The platform relays the code to its console, so
+      keep codes stable. Each response below lists its codes in `x-codes`.
+      Codes in use: `invalid_platform_key` (401), `invalid_request` and
+      `validation_failed` (400; a product uses either for a body or a query
+      it cannot accept), `owner_required` (400, upsert creating a tenant
+      without an owner), `tenant_not_found` (404), `no_active_user` (404,
+      impersonation of a tenant with nobody to sign in as), `owner_not_found`
+      (404, owner recovery), `owner_login_taken` and `tax_id_taken` (409,
+      upsert), `platform_write_busy` (409, retry later),
+      `recovery_already_requested` (409, owner recovery),
+      `impersonation_not_supported` (501), `recovery_not_configured` (503).
+    * A 404 WITHOUT a body comes from the product's access checks (wrong
+      port, an address that is not allowed, no key hash configured) or from
+      a path the product does not serve. It says nothing about a tenant.
+    * `X-Platform-Actor` names who caused the call at the platform. Header
+      values are ASCII, so a name with other characters is percent-encoded
+      (RFC 3986) in the header only; bodies carry plain Unicode. A product
+      keeps at most the first 200 characters of the header for its logs.
+    * Whole numbers that are limits fit a signed 32-bit integer; usage
+      figures are 64-bit and never negative.
+    * Every write is idempotent: repeating it leaves the same state. The
+      status code may differ (PUT /tenants/{id} answers 201 the first time
+      and 200 after); the body does not.
+    * A product never answers with a redirect. The platform does not follow
+      one and treats it as a failure.
+    * Answers stay under 4 MB; the platform refuses larger ones.
+    * The product stores what it receives and enforces from its own copy.
+      It never calls the platform while serving a tenant's request.
+servers:
+  - url: http://{host}:{internalPort}/internal/platform/v1
+    variables:
+      host: { default: api }
+      internalPort: { default: "8081" }
+security:
+  - platformKey: []
+paths:
+  /capabilities:
+    get:
+      operationId: getCapabilities
+      summary: What this product is and which limits and features it can enforce
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Capabilities" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /tenants:
+    get:
+      operationId: listTenants
+      summary: List every tenant the product knows (for import and reconciliation)
+      description: |
+        Oldest first, so a page read twice holds the same tenants. A page
+        past the end answers 200 with no items and the right `total`. For a
+        `page` or `pageSize` outside the ranges below a product answers 400
+        (POS), or uses the nearest valid value (Billing); the platform sends
+        neither.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, format: int32, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, format: int32, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/TenantState" } }
+                  total: { type: integer, minimum: 0 }
+                  page: { type: integer, minimum: 1 }
+                  pageSize: { type: integer, minimum: 1, maximum: 200 }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /tenants/{tenantId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+    get:
+      operationId: getTenant
+      summary: The tenant as the product holds it now
+      description: |
+        The platform asks before it retries a creation or removes a tenant
+        that failed. Only a 404 with the code `tenant_not_found` says that
+        the product has no such tenant. A 404 without it (the access checks),
+        any other error and an answer about another tenant say nothing: the
+        platform then neither creates nor removes anything.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantState" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/TenantNotFound" }
+    put:
+      operationId: upsertTenant
+      summary: Create the tenant if it does not exist, otherwise update its profile
+      description: |
+        The platform chooses `tenantId`. On creation the product creates
+        everything a new tenant needs to log in and work (profile, defaults,
+        the first owner user) in one transaction. `owner` is required on
+        creation and ignored on update: an existing tenant's users are never
+        touched. A new tenant has no entitlement until one is pushed, and a
+        tenant with no entitlement is treated as not allowed to work once
+        enforcement is on.
+
+        From its creation on, the profile (name, tax id, email, phone,
+        address) is the tenant's own: it changes it in the product and
+        prints it on its documents. The platform sends this call only to
+        create a tenant. It never updates an existing one's profile by
+        itself: not when its customer is edited, when a tenant is renamed
+        on the platform, or when a creation is retried (it asks getTenant
+        first and creates only on `tenant_not_found`). Updating an existing
+        profile stays part of this operation, for an explicit correction
+        agreed with the tenant; the platform has no such action today.
+
+        The status code tells the platform which happened. A 200 on what the
+        platform meant as a creation tells it an earlier attempt already
+        created the tenant, so the owner of that attempt is the one in force.
+        200 and 201 are the only successful answers, and the body names the
+        `tenantId` of the path: the platform counts anything else as a failed
+        creation and asks getTenant before it tries again.
+
+        What `owner` needs depends on the product (`ownerLoginField`):
+        Billing a `username` of 3 to 100 characters, POS a valid `email`. A
+        creation without `owner` answers `owner_required`. POS answers the
+        same code when the email is missing or not an address, Billing
+        `validation_failed` when the username is. An existing tenant's
+        `owner` is not used, but it must still be valid JSON of this shape.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TenantUpsert" }
+      responses:
+        "200":
+          description: Updated (the tenant already existed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantState" }
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantState" }
+        "400":
+          description: |
+            `owner_required`, or `invalid_request` / `validation_failed` for
+            a body that does not fit this operation. Nothing changes.
+          x-codes: [owner_required, invalid_request, validation_failed]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: "`tenant_not_found`: only Billing, for the id of its own operator organization, which is never a tenant here."
+          x-codes: [tenant_not_found]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: |
+            `owner_login_taken`: the owner login is already used by another tenant.
+            `tax_id_taken`: the product holds one tenant per tax id
+            (`oneTenantPerTaxId`) and another tenant has this one.
+            `platform_write_busy`: another write for this tenant is in progress; retry.
+            Nothing changes.
+          x-codes: [owner_login_taken, tax_id_taken, platform_write_busy]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /tenants/{tenantId}/entitlement:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+    put:
+      operationId: putEntitlement
+      summary: Replace the tenant's entitlement
+      description: |
+        The product keeps the entitlement with the highest `version`. A body
+        whose `version` is lower than or equal to the stored one changes
+        nothing; the response is still 200 with the entitlement now in force.
+        The platform counts a push as delivered only when the answer carries
+        the version and the content it sent. An answer with a higher version
+        tells it the product is ahead (the platform's data was restored,
+        say); the platform then raises its own version past it and sends
+        again. It does the same, once, when the version is the one it sent
+        but the content is not: a restored platform issues versions again
+        that the product already holds. If the content still differs, the
+        push has failed and is retried with a delay.
+
+        The same content means the same `status`, `planCode`, `planName`,
+        `validUntil`, `blockAfter`, `limits` and `features` (not `issuedAt`),
+        where: times are the same moment in UTC, cut to the microsecond; a
+        limit that is missing is the same as -1; the order of `features`, and
+        one listed twice, mean nothing; spaces around `planCode` and
+        `planName` are ignored. Limit and feature keys the product does not
+        know count like any other, so it stores and answers them as sent.
+
+        The answer is always a whole Entitlement with a `version` of 1 or
+        more: 0 is only ever seen in a TenantState.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Entitlement" }
+      responses:
+        "200":
+          description: The entitlement now in force
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entitlement" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: |
+            `tenant_not_found`. The platform marks its tenant as failed so an
+            operator can create it in the product again.
+          x-codes: [tenant_not_found]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409": { $ref: "#/components/responses/Busy" }
+  /tenants/{tenantId}/usage:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+    get:
+      operationId: getUsage
+      summary: Current usage, keyed by the same keys as the limits
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Usage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/TenantNotFound" }
+  /tenants/{tenantId}/owners:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+    get:
+      operationId: listOwners
+      summary: The owners whose account can be recovered. Only if `supportsOwnerRecovery`.
+      description: |
+        The tenant's active owners, oldest first, with the email address the
+        product holds for each. The platform's operator chooses one; the
+        product never chooses. A tenant without an active owner answers 200
+        with no items. A recovery link is only ever sent to an address from
+        this answer, never to one the platform holds.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/RecoverableOwner" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/TenantNotFound" }
+  /tenants/{tenantId}/owner-recovery:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+    post:
+      operationId: createOwnerRecovery
+      summary: Make a single-use link with which one owner sets a new password. Only if `supportsOwnerRecovery`.
+      description: |
+        For a tenant whose owner lost the password and has nobody in the
+        tenant who can reset it. The product makes a random token, stores
+        only its hash, and answers with a page of its own public site that
+        carries the token in the fragment. The link works once, until
+        `expiresAt`. A new link for the same owner cancels every earlier one
+        that was not used. Using it sets the password and ends the owner's
+        sessions; it changes no entitlement and lifts no block.
+
+        This is the one write that is NOT idempotent: the link exists in
+        this answer only. The product does not keep it and cannot show it
+        again, so a `requestId` that was used before (for any tenant)
+        answers 409 `recovery_already_requested` and makes nothing. When an
+        answer is lost, the platform asks again with a new `requestId`,
+        which also cancels the link nobody received.
+
+        Neither side writes `recoveryUrl` to a log, an audit row or a
+        database. The product records who asked (`X-Platform-Actor`) and
+        the reason in the tenant's own audit log, and answers with
+        `Cache-Control: no-store`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, ownerId, reason]
+              properties:
+                requestId: { type: string, format: uuid, description: "Chosen by the platform, new for every request. Never the empty UUID." }
+                ownerId: { type: string, format: uuid, description: "An `id` from listOwners." }
+                reason: { type: string, minLength: 1, maxLength: 500, description: "Why, for the tenant's audit log. Plain text." }
+      responses:
+        "201":
+          description: The link, once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnerRecoveryLink" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: |
+            `tenant_not_found`, or `owner_not_found`: the tenant has no
+            active owner with this id (any more). Nothing is made.
+          x-codes: [tenant_not_found, owner_not_found]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: "`recovery_already_requested`: this `requestId` was used before. Nothing is made; send a new one."
+          x-codes: [recovery_already_requested]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503":
+          description: |
+            `recovery_not_configured`: the product has no valid public HTTPS
+            address to build the link from (POS: `OwnerRecovery:PublicUrl`).
+            Nothing is made. It is checked before the tenant is looked up.
+          x-codes: [recovery_not_configured]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /legacy/plans:
+    get:
+      operationId: listLegacyPlans
+      summary: The plans the product sold on its own before the platform (for import). Only if `supportsLegacyImport`.
+      description: |
+        Read-only. The platform creates matching plans from this list once,
+        then gives each imported tenant a subscription from its `legacy`
+        block, so moving a product under the platform changes nothing for
+        its tenants. Not for a tenant that holds an entitlement the platform
+        sent (see `legacy`).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/LegacyPlan" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /announcements:
+    get:
+      operationId: listAnnouncements
+      summary: Every announcement the platform has put here (for reconciliation). Only if `supportsAnnouncements`.
+      description: |
+        Not paged. The platform withdraws (DELETE) an announcement once its
+        `endsAt` has passed, so the list holds only current and scheduled ones.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Announcement" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /announcements/{announcementId}:
+    parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      operationId: putAnnouncement
+      summary: Create or replace an announcement from the platform
+      description: |
+        The platform chooses the id. The product keeps the body with the
+        highest `version`; a lower or equal one changes nothing and the answer
+        is the announcement now held. As with entitlements, it is delivered
+        only when the answer carries the version and the content sent (`id`,
+        `title`, `message`, `severity`, `startsAt`, `endsAt` and both lists of
+        `audience`, compared by the rules of putEntitlement, except that the
+        title and the message are compared exactly). The product shows it, as plain text, to
+        the signed-in users of every tenant in the audience while `startsAt`
+        <= now < `endsAt`. Announcements the product's own operators made
+        are not touched: if the id is already used by one of those, the
+        product refuses with 400 and changes nothing. The `id` in the body
+        must be the one in the path.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Announcement" }
+      responses:
+        "200":
+          description: The announcement now held
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Announcement" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Busy" }
+    delete:
+      operationId: deleteAnnouncement
+      summary: Withdraw an announcement. Idempotent; an unknown id also answers 204.
+      description: 204 is the only successful answer, with no body. Any other answer is not proof that the product let go of it.
+      responses:
+        "204": { description: Gone }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Busy" }
+  /tenants/{tenantId}/impersonation:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+    post:
+      operationId: createImpersonation
+      summary: Issue a short-lived login for a platform admin (only if `supportsImpersonation`)
+      description: |
+        A product without impersonation (POS) answers 501 to every call,
+        whatever the body. One with it (Billing) answers a link that works
+        until `expiresAt`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor, reason]
+              properties:
+                actor:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: '\S'
+                  description: Platform admin email, as plain Unicode (only the X-Platform-Actor header is percent-encoded).
+                reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [loginUrl, expiresAt]
+                properties:
+                  loginUrl: { type: string, format: uri, description: "Absolute http(s) URL the admin's browser opens; carries the token in the fragment" }
+                  expiresAt: { type: string, format: date-time, description: In the future. }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: "`tenant_not_found`, or `no_active_user`: the tenant has nobody to sign in as."
+          x-codes: [tenant_not_found, no_active_user]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "501":
+          description: "`impersonation_not_supported`"
+          x-codes: [impersonation_not_supported]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+components:
+  securitySchemes:
+    platformKey:
+      type: apiKey
+      in: header
+      name: X-Platform-Key
+  parameters:
+    tenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Invalid:
+      description: "`invalid_request` or `validation_failed`: the body or the query does not fit this operation. Nothing changes."
+      x-codes: [invalid_request, validation_failed]
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    TenantNotFound:
+      description: "`tenant_not_found`: the product has no such tenant."
+      x-codes: [tenant_not_found]
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Busy:
+      description: "`platform_write_busy`: another write for the same record is in progress. Nothing changes; send it again."
+      x-codes: [platform_write_busy]
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: "`invalid_platform_key`: no key, or not one this product accepts"
+      x-codes: [invalid_platform_key]
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Problem:
+      type: object
+      required: [status, code]
+      # A product's framework may add members of its own (traceId, errors).
+      additionalProperties: true
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string, description: One of the codes its response lists in `x-codes`. }
+    Capabilities:
+      type: object
+      required: [product, contractVersion, ownerLoginField, limitKeys, featureKeys, supportsImpersonation]
+      properties:
+        product: { type: string, description: Stable product code, examples: [pos] }
+        contractVersion:
+          type: string
+          pattern: '^1\.(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3}))?$'
+          examples: ["1.0"]
+          description: |
+            `major.minor` (a patch number is allowed) of the contract the
+            product implements. The platform refuses a product whose major
+            version is not 1.
+        ownerLoginField:
+          type: string
+          enum: [email, username]
+          description: Which field of `owner` the first user logs in with
+        limitKeys:
+          type: array
+          items:
+            type: object
+            required: [key, label]
+            properties:
+              key: { type: string, examples: [max_users] }
+              label: { type: string, examples: [Users] }
+        featureKeys:
+          type: array
+          items:
+            type: object
+            required: [key, label]
+            properties:
+              key: { type: string, examples: [reports_export] }
+              label: { type: string }
+        supportsImpersonation: { type: boolean }
+        ownerLoginScope:
+          type: string
+          enum: [global, tenant]
+          default: global
+          description: |
+            `global`: the owner's login is unique across the whole product and
+            signs in on its own; a clash answers 409 `owner_login_taken`.
+            `tenant`: the login is unique only inside one tenant, so signing
+            in also needs the tenant id, and `owner_login_taken` never happens.
+            The console then shows the tenant's `loginCode` to hand to the
+            owner, or the tenant id while it has none.
+        supportsLegacyImport:
+          type: boolean
+          default: false
+          description: True when the product implements /legacy/plans and fills `legacy` on tenants.
+        supportsAnnouncements:
+          type: boolean
+          default: false
+          description: True when the product implements /announcements.
+        oneTenantPerTaxId:
+          type: boolean
+          default: false
+          description: |
+            True when a tax id may belong to only one tenant in this product.
+            The platform then refuses a second tenant for the same customer
+            before calling the product.
+        supportsOwnerRecovery:
+          type: boolean
+          default: false
+          description: True when the product implements /tenants/{tenantId}/owners and /tenants/{tenantId}/owner-recovery.
+    TenantUpsert:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 200 }
+        taxId:
+          type: [string, "null"]
+          pattern: "^[0-9]{13}$"
+          description: |
+            Thai tax id: 13 digits, no dashes. This is what the platform
+            sends. A product stores what it can (Billing drops spaces and
+            dashes and holds 13 characters, POS up to 20), so a TenantState
+            from before the platform may carry another form.
+        email: { type: [string, "null"], maxLength: 200 }
+        phone: { type: [string, "null"], maxLength: 50 }
+        address: { type: [string, "null"], maxLength: 500 }
+        owner:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [displayName, password]
+              properties:
+                email: { type: [string, "null"], maxLength: 200 }
+                username: { type: [string, "null"], maxLength: 100 }
+                displayName: { type: string, maxLength: 200 }
+                password: { type: string, minLength: 8, maxLength: 200 }
+    TenantState:
+      type: object
+      required: [tenantId, name, createdAt, legacy, entitlement]
+      properties:
+        tenantId: { type: string, format: uuid }
+        loginCode:
+          type: [string, "null"]
+          maxLength: 50
+          description: |
+            What the tenant's users type to say which tenant they sign in to,
+            where signing in needs that (`ownerLoginScope` = `tenant`), as
+            the product shows it (POS: `K7RM-4WXC`). It is not a secret and
+            does not change. Null while the tenant has none; absent from a
+            product that has no such code (Billing). The tenant id keeps
+            working in its place.
+        name: { type: string }
+        taxId: { type: [string, "null"] }
+        email: { type: [string, "null"] }
+        phone: { type: [string, "null"] }
+        address: { type: [string, "null"] }
+        createdAt:
+          type: string
+          format: date-time
+          description: Stored to the microsecond, so every answer about the tenant carries the same value.
+        legacy:
+          description: |
+            Always present, null included. The tenant's own subscription from before the platform, read-only,
+            or null when the product has none (or does not support legacy
+            import). Present whether or not an entitlement exists, so the
+            platform can import a tenant exactly as it is before the platform
+            first takes it over. It describes the product's old fields, which
+            may stop changing then, so later it can be out of date. Where
+            `entitlement.version` is 1 or more, the platform never replaces
+            that entitlement with it, unless an operator confirms that the
+            product has not enforced entitlements since the move began.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LegacySubscription"
+        entitlement:
+          description: |
+            Always present, null included. What the product holds, or null when it holds nothing yet. A
+            `version` of 0 marks a default the product made itself (for
+            example when it adopted shops that existed before the platform);
+            the platform never sends 0, so its first push always wins.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Entitlement"
+    Entitlement:
+      type: object
+      required: [version, status, planCode, planName, limits, features, issuedAt]
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: |
+            Grows by one each time the platform changes the entitlement. The
+            platform sends 1 or more; 0 appears only in a product's own answers.
+        status:
+          type: string
+          enum: [Trial, Active, PastDue, Suspended, Cancelled, Expired]
+          description: |
+            Trial, Active and PastDue let the tenant work. Suspended,
+            Cancelled and Expired do not.
+        planCode: { type: string, maxLength: 50 }
+        planName: { type: string, maxLength: 200 }
+        validUntil:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            End of the paid or trial period. The platform, not the product,
+            decides when a tenant expires: it pushes PastDue and later
+            Expired. As a safety net only, a product stops a tenant whose
+            status still allows work once `blockAfter` has passed.
+        blockAfter:
+          type: [string, "null"]
+          format: date-time
+          description: validUntil plus the grace period. Null means never block on time alone.
+        limits:
+          type: object
+          additionalProperties: { type: integer, format: int32, minimum: -1, maximum: 2147483647 }
+          description: |
+            Limit key to maximum, 0 or more, or -1 for unlimited. A key the
+            product knows but that is absent is unlimited. The platform never
+            sends a value below -1 or above 2147483647.
+        features:
+          type: array
+          items: { type: string }
+          description: Feature keys that are switched on. Keys the product does not know are ignored.
+        issuedAt: { type: string, format: date-time }
+    LegacyPlan:
+      type: object
+      required: [code, name, monthlyPrice, limits, features, isActive]
+      properties:
+        code:
+          type: string
+          maxLength: 50
+          pattern: '^[a-z0-9][a-z0-9_-]*$'
+          description: Stable within the product. The platform uses it as the new plan's code.
+        name: { type: string, maxLength: 200 }
+        monthlyPrice: { type: number, minimum: 0 }
+        yearlyPrice: { type: [number, "null"], minimum: 0 }
+        limits:
+          type: object
+          additionalProperties: { type: integer, format: int32, minimum: -1, maximum: 2147483647 }
+          description: Keyed by the product's limit keys; -1 or absent means unlimited.
+        features: { type: array, items: { type: string } }
+        isActive: { type: boolean, description: Still offered to new tenants. }
+    LegacySubscription:
+      type: object
+      required: [planCode, status]
+      properties:
+        planCode: { type: string, maxLength: 50, description: "A `code` from /legacy/plans." }
+        status: { type: string, enum: [Trial, Active, PastDue, Suspended, Cancelled, Expired] }
+        validUntil: { type: [string, "null"], format: date-time, description: End of the paid or trial period. }
+        billingCycle: { type: [string, "null"], enum: [Monthly, Yearly, null] }
+        price: { type: [number, "null"], minimum: 0, description: Price per cycle the tenant pays today, if the product knows it. }
+    Announcement:
+      type: object
+      required: [id, version, title, message, severity, startsAt, audience]
+      properties:
+        id: { type: string, format: uuid }
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Grows by one each time the platform edits the announcement.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '\S'
+          description: |
+            The platform never sends a title or a message without a visible
+            character. Both products accept one that has only spaces; neither
+            is required to refuse it.
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: '\S'
+          description: Plain text. Line breaks are kept; nothing is interpreted as HTML or Markdown.
+        severity: { type: string, enum: [Info, Warning, Critical] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, "null"], format: date-time, description: Exclusive. Null means until withdrawn. }
+        audience:
+          type: object
+          required: [planCodes, tenantIds]
+          description: |
+            Who sees it. Both lists empty: every tenant. Otherwise a tenant
+            sees it when its id is in `tenantIds` or the `planCode` of its
+            current entitlement is in `planCodes`.
+          properties:
+            planCodes: { type: array, items: { type: string, maxLength: 50 }, maxItems: 100 }
+            tenantIds: { type: array, items: { type: string, format: uuid }, maxItems: 1000 }
+    RecoverableOwner:
+      type: object
+      required: [id, displayName, email]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        email: { type: string, description: The address the product holds for this owner. The only one a recovery link may be sent to. }
+    OwnerRecoveryLink:
+      type: object
+      required: [recoveryUrl, expiresAt]
+      properties:
+        recoveryUrl:
+          type: string
+          format: uri
+          pattern: '^https://[^#]+#.+'
+          description: An https page of the product's public site, with the token in the fragment. Given once.
+        expiresAt: { type: string, format: date-time, description: In the future. }
+    Usage:
+      type: object
+      required: [asOf, metrics]
+      properties:
+        asOf: { type: string, format: date-time }
+        metrics:
+          type: object
+          additionalProperties: { type: integer, format: int64, minimum: 0 }
+          description: Keyed like the limits. A number may be larger than a limit can be.

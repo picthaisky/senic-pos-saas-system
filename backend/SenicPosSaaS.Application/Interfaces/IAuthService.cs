@@ -6,10 +6,17 @@ namespace SenicPosSaaS.Application.Interfaces;
 public interface IAuthService
 {
     /// <summary>
-    /// Null when the tenant, email or password is wrong, or the user is inactive. Throws
+    /// The shop someone means by what they typed: its code or its tenant id. Never null, and the
+    /// same for a shop that does not exist; see <see cref="SignInShop"/>.
+    /// </summary>
+    Task<SignInShop> FindShopAsync(string typed, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Null when the shop, email or password is wrong, or the user is inactive, after the same
+    /// work in each case, so neither the answer nor the time it takes says which. Throws
     /// <see cref="Common.ForbiddenException"/> when the shop's plan does not allow it to work.
     /// </summary>
-    Task<AuthResult?> LoginAsync(LoginRequestDto request, CancellationToken cancellationToken = default);
+    Task<AuthResult?> LoginAsync(SignInShop shop, string email, string password, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Exchanges a refresh token for a new token pair and revokes the one presented.
@@ -27,7 +34,11 @@ public interface IAuthService
 public interface IPasswordHasher
 {
     string Hash(string password);
-    bool Verify(string hash, string password);
+
+    /// <summary>
+    /// With no hash (there is no such user) it does the same work as with one, and is false.
+    /// </summary>
+    bool Verify(string? hash, string password);
 }
 
 public interface IAccessTokenFactory

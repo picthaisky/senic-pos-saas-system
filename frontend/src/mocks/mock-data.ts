@@ -123,13 +123,18 @@ export const mockSubscription: { current: Subscription | null } = {
     planName: 'Pro',
     status: 'Active',
     validUntil: new Date(Date.now() + 10 * DAY_MS + DAY_MS / 2).toISOString(),
+    blockAfter: null,
     daysUntilExpiry: 10,
     limits: { max_users: 5, max_products: -1 },
     features: ['reports_export', 'item_import', 'audit_log', 'push_notifications'],
     usage: { max_users: 3, max_products: 120 },
     enforced: false,
+    mayWork: true,
   },
 }
+
+/** Tests replace `current` (null = the shop has no code and signs in with its tenant id). */
+export const mockLoginCode: { current: string | null } = { current: 'K7RM-4WXC' }
 
 /** What the platform announces to the shop now. Tests replace `current`; none by default. */
 export const mockAnnouncements: { current: Announcement[] } = { current: [] }
@@ -474,6 +479,37 @@ const users: ManagedUser[] = [
 
 // A fixed history, newest first. The mock does not record new changes.
 const auditLog: AuditEntry[] = [
+  {
+    // The provider made a link for the owner to set a new password, and it was used.
+    id: 'a8',
+    createdAt: '2026-11-28T03:12:00Z',
+    userId: '00000000-0000-0000-0000-000000000000',
+    userName: null,
+    byPlatform: true,
+    action: 'Updated',
+    entityType: 'OwnerRecovery',
+    entityId: 'r1',
+    entityLabel: 'owner@shop.test',
+    changes: {
+      usedAt: { old: null, new: '2026-11-28T03:12:00Z' },
+      passwordHash: { old: '***', new: '***' },
+    },
+  },
+  {
+    id: 'a7',
+    createdAt: '2026-11-28T03:05:00Z',
+    userId: '00000000-0000-0000-0000-000000000000',
+    userName: null,
+    byPlatform: true,
+    action: 'Created',
+    entityType: 'OwnerRecovery',
+    entityId: 'r1',
+    entityLabel: 'owner@shop.test',
+    changes: {
+      reason: { old: null, new: 'เจ้าของร้านโทรมาแจ้งว่าลืมรหัสผ่าน' },
+      expiresAt: { old: null, new: '2026-11-28T03:35:00Z' },
+    },
+  },
   {
     // The service provider changed the shop's plan: no user of the shop did it.
     id: 'a6',
@@ -1007,6 +1043,11 @@ export const dataRoutes: MockRoute[] = [
   ],
 
   // Shop settings
+  [
+    'GET',
+    '/shop-settings/login-code',
+    () => ({ status: 200, data: { loginCode: mockLoginCode.current } }),
+  ],
   ['GET', '/shop-settings', () => ({ status: 200, data: { ...mockShopSettings.current } })],
   [
     'PUT',

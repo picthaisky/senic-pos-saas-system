@@ -26,6 +26,8 @@ export interface Subscription {
   status: SubscriptionStatus
   /** End of the paid or trial period; null when the plan has no end. */
   validUntil: string | null
+  /** When the shop stops working even though its status allows work; null when no time is set. */
+  blockAfter: string | null
   /** Whole days left, counted by the server; negative once it has passed; null with no end. */
   daysUntilExpiry: number | null
   /** Every limit key → the plan's maximum; -1 means unlimited. */
@@ -36,16 +38,39 @@ export interface Subscription {
   usage: Record<string, number>
   /** False while this installation does not enforce plans yet: nothing is blocked. */
   enforced: boolean
+  /**
+   * Whether the shop may be used now, decided by the server with its own clock. Always true
+   * while plans are not enforced.
+   */
+  mayWork: boolean
 }
 
-/** `null` when the shop has no plan on record (the API answers 404). */
-export function useSubscription() {
+const MINUTE = 60_000
+
+/**
+ * How long to wait before asking again whether the shop may still work, or false when no time
+ * is set for it to stop. Once the time is near, every minute until the server says it has
+ * come: this device's clock may be fast or slow.
+ */
+export function nextCheck(plan: Subscription | null | undefined, now: number): number | false {
+  if (!plan?.enforced || !plan.mayWork || !plan.blockAfter) return false
+  const wait = Date.parse(plan.blockAfter) - now - 5 * MINUTE
+  // At most a day at a time: browsers' timers cannot wait longer than about 24 days.
+  return Math.min(Math.max(wait, MINUTE), 24 * 60 * MINUTE)
+}
+
+/**
+ * `null` when the shop has no plan on record (the API answers 404). With `watch`, it is asked
+ * for again around the time the shop stops working, for a page that says whether it has.
+ */
+export function useSubscription({ watch = false } = {}) {
   const signedIn = useAuthStore((state) => state.status === 'authenticated')
   return useQuery({
     queryKey: ['subscription', 'current'],
     enabled: signedIn,
     // Changes only when the platform changes the plan; no need to ask on every page.
-    staleTime: 5 * 60_000,
+    staleTime: 5 * MINUTE,
+    refetchInterval: (query) => watch && nextCheck(query.state.data, Date.now()),
     queryFn: () =>
       api
         .get<Subscription>('/subscriptions/current')

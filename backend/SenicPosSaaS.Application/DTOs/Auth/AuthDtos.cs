@@ -5,14 +5,29 @@ namespace SenicPosSaaS.Application.DTOs.Auth;
 
 public class LoginRequestDto
 {
-    [Required]
-    public Guid? TenantId { get; set; }
+    /// <summary>The shop code or the tenant id. Capitals, spaces and dashes make no difference.</summary>
+    [Required, StringLength(100)]
+    public string TenantId { get; set; } = string.Empty;
 
-    [Required, EmailAddress]
+    [Required, EmailAddress, StringLength(200)]
     public string Email { get; set; } = string.Empty;
 
-    [Required]
+    /// <summary>Only a maximum: a short wrong password is a failed sign-in like any other.</summary>
+    [Required, StringLength(PasswordRules.MaximumLength)]
     public string Password { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// The shop named when signing in. <paramref name="TenantId"/> is null when the code belongs to
+/// no shop (a tenant id is taken as it is). <paramref name="Key"/> is what failed attempts are
+/// counted under: the tenant id whenever there is one, so that the code and the id of a shop
+/// share one count, otherwise the code itself.
+/// </summary>
+public record SignInShop(Guid? TenantId, string Key)
+{
+    public static SignInShop Of(Guid tenantId) => new(tenantId, KeyOf(tenantId));
+
+    public static string KeyOf(Guid tenantId) => tenantId.ToString();
 }
 
 public class UserDto

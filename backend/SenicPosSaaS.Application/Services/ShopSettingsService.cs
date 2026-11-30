@@ -1,4 +1,5 @@
 using SenicPosSaaS.Application.DTOs.Shop;
+using SenicPosSaaS.Domain.Common;
 using SenicPosSaaS.Domain.Entities;
 using SenicPosSaaS.Domain.Interfaces;
 
@@ -13,16 +14,24 @@ public interface IShopSettingsService
     Task<ShopSettings> GetEntityAsync(Guid tenantId, CancellationToken cancellationToken = default);
 
     Task<ShopSettingsDto> UpdateAsync(Guid tenantId, ShopSettingsDto dto, CancellationToken cancellationToken = default);
+
+    /// <summary>What the shop's users type to sign in to it. Not a setting: nobody can change it.</summary>
+    Task<LoginCodeDto> GetLoginCodeAsync(Guid tenantId, CancellationToken cancellationToken = default);
 }
 
 public class ShopSettingsService : IShopSettingsService
 {
     private readonly IRepository<ShopSettings> _repository;
+    private readonly ITenantRepository _tenants;
 
-    public ShopSettingsService(IRepository<ShopSettings> repository)
+    public ShopSettingsService(IRepository<ShopSettings> repository, ITenantRepository tenants)
     {
         _repository = repository;
+        _tenants = tenants;
     }
+
+    public async Task<LoginCodeDto> GetLoginCodeAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+        new() { LoginCode = LoginCode.Format((await _tenants.GetByIdAsync(tenantId, cancellationToken))?.LoginCode) };
 
     public async Task<ShopSettingsDto> GetAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
         MapToDto(await GetEntityAsync(tenantId, cancellationToken));

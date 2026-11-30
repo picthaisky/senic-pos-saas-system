@@ -12,8 +12,10 @@
 | Dashboard | `DashboardController`, `DashboardService` | `features/dashboard` | ใช้ได้ |
 | Real-time | `NotificationsHub`, `RealtimeNotifier` | `app/realtime.ts` | ใช้ได้ |
 | Push | `PushController`, `PushSubscriptionService`, `WebPushSender` | `lib/push.ts`, `public/push-sw.js` | ใช้ได้ ยังไม่เคยทดสอบบนอุปกรณ์จริง |
-| Subscriptions | `SubscriptionsController`, `SubscriptionService` | ยังไม่มีหน้าจอ | บางส่วน |
-| User management | เฉพาะ bootstrap ผู้ใช้คนแรก | ยังไม่มี | ยังไม่มี |
+| Subscriptions | `SubscriptionsController`, `EntitlementService` | `features/subscription` (อ่านอย่างเดียว) | ใช้ได้ การบังคับใช้ปิดไว้เป็นค่าเริ่มต้น |
+| เชื่อมต่อ platform | `PlatformIntegrationController`, `PlatformGateMiddleware`, `PlatformTenantService` | – | มี integration API ครบ ยกเว้น impersonation (ยังไม่ได้ทำ) |
+| กู้บัญชีเจ้าของร้าน | `OwnerRecoveryController`, `OwnerRecoveryService` | `features/auth/pages/RecoveryPage.tsx` | ใช้ได้เมื่อตั้ง `PUBLIC_URL` และ platform เป็นผู้ขอลิงก์ |
+| User management | `UsersController`, `UserService` | `features/users` | ใช้ได้ |
 | Reports, Receipts, Payments | ยังไม่มี | ยังไม่มี | ยังไม่มี |
 
 ## 2. ความสามารถของระบบตามผู้ใช้
@@ -48,7 +50,7 @@
 
 ### ความสามารถที่มีใน API แต่ยังไม่มีหน้าจอ
 
-รายการบิลและการกรอง, การยกเลิกบิล, การแก้ไขข้อมูลลูกค้า, การดูและต่ออายุ subscription, รายการสินค้าใกล้หมดแยก endpoint
+รายการบิลและการกรอง, การยกเลิกบิล, การแก้ไขข้อมูลลูกค้า, รายการสินค้าใกล้หมดแยก endpoint
 
 ## 3. แนวทางพัฒนาโมดูลใหม่
 
@@ -115,16 +117,18 @@
 | ประวัติการปรับสต็อกและ audit trail | Inventory, ทุกโมดูล | กลาง |
 | แบ่งหน้าที่ server | Inventory, Customers, POS | กลาง กระทบสัญญา API |
 | แจ้งเตือนจากการแก้สต็อกเองและการยกเลิกบิล | Real-time | ต่ำ |
-| หน้าจอ subscription ของร้าน | Subscriptions | ต่ำ (API มีแล้ว) |
+| หน้าจอ subscription ของร้าน (**เสร็จแล้ว** ดูอย่างเดียว) | Subscriptions | ต่ำ |
 | ข้อความ error จาก server เป็นภาษาของผู้ใช้ | ทุกโมดูล | กลาง |
 
 ### ขยายขนาดและ SaaS
 
 | รายการ | โมดูลที่กระทบ | ความซับซ้อน |
 | --- | --- | --- |
-| ผู้ดูแลแพลตฟอร์ม | Authentication, Subscriptions | สูง |
-| สมัครใช้งานเอง และ login ด้วยชื่อร้าน | Authentication | สูง |
-| บังคับใช้ subscription และเก็บค่าบริการ | Subscriptions, โมดูลใหม่ Billing | สูง |
+| ผู้ดูแลแพลตฟอร์ม, การสมัครใช้งานเอง และการเก็บค่าบริการ: อยู่ใน senic-tenants-platform (repo แยก) ไม่ใช่โมดูลของ POS ยังต้องเปิดใช้ | integration API | สูง |
+| Login โดยไม่ใช้ UUID (**เสร็จแล้ว:** รหัสร้าน) | Authentication | – |
+| กู้บัญชีเจ้าของร้าน (**เสร็จใน POS** รอ platform และกติกาของผู้ให้บริการ) | Authentication, integration API | กลาง |
+| เปิดใช้การบังคับ subscription (โค้ดมีแล้ว ปิดไว้) | Subscriptions | กลาง |
+| เข้าใช้ร้านเพื่อช่วยเหลือ (impersonation): **ยังไม่ได้ทำ** รอเจ้าของโครงการตัดสินใจ | Authentication, integration API, Real-time | สูง |
 | รองรับ API หลาย instance | Real-time, Push, Deploy | กลาง |
 | Observability | ทุกโมดูล | กลาง |
 

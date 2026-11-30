@@ -1,6 +1,8 @@
 name: Deploy
 
-# main -> tests -> images on GHCR -> Portainer redeploys the Git-based stack.
+# main -> tests -> images on GHCR -> Portainer redeploys the Git-based stack -> /health must
+# report the new version. Once deployment is set up, a run is green only if all of that
+# happened. Before it is, the run is green and has the job "Nothing was deployed".
 # Setup (secrets, Portainer stack): deploy/README.md
 on:
   push:
@@ -84,6 +86,11 @@ jobs:
     environment: production
     env:
       IMAGE_TAG: ${{ needs.images.outputs.tag }}
+      # What /health must report at the end. The webhook deploys "latest", which is this same
+      # build, unless the stack pins another IMAGE_TAG: this job then fails, as it should.
+      EXPECTED_VERSION: ${{ needs.images.outputs.tag }}
+    outputs:
+      configured: ${{ steps.portainer.outputs.configured }}
     steps:
       - uses: actions/checkout@v4
 
@@ -92,20 +99,19 @@ jobs:
           node-version: 24
 
       # Until Portainer is set up there is nothing to deploy to. The images are built and
-      # pushed all the same; the run says "not deployed" instead of failing, so that a red run
-      # on main always means something is broken.
-      - name: Is Portainer set up?
+      # pushed all the same; the run says that nothing was deployed instead of failing, so that
+      # a red run on main always means something is broken. Once it is set up, this step fails,
+      # before anything changes, if the result could not be verified.
+      - name: Is there anything to deploy to?
         id: portainer
         env:
+          PORTAINER_URL: ${{ secrets.PORTAINER_URL }}
           PORTAINER_API_KEY: ${{ secrets.PORTAINER_API_KEY }}
           PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
-        run: |
-          if [ -n "$PORTAINER_API_KEY$PORTAINER_WEBHOOK_URL" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning title=Not deployed::The images were built, but no Portainer secret is set (PORTAINER_URL and PORTAINER_API_KEY, or PORTAINER_WEBHOOK_URL). See deploy/README.md."
-            echo "**Not deployed.** The images for \`$IMAGE_TAG\` were built and pushed, but no Portainer secret is set in the \`production\` environment. See deploy/README.md." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          # A variable of the environment, e.g. https://pos.example.com/health. Required once
+          # deployment is set up.
+          HEALTH_URL: ${{ vars.HEALTH_URL }}
+        run: node deploy/portainer.mjs preflight
 
       - name: Redeploy the stack
         if: ${{ steps.portainer.outputs.configured == 'true' }}
@@ -119,13 +125,10 @@ jobs:
         run: node deploy/portainer.mjs deploy
 
       - name: Wait for the new version
-        # Set the HEALTH_URL variable (e.g. https://pos.example.com/health) to enable this check.
-        if: ${{ steps.portainer.outputs.configured == 'true' && vars.HEALTH_URL != '' }}
+        # Fails unless /health reports exactly this build in time.
+        if: ${{ steps.portainer.outputs.configured == 'true' }}
         env:
           HEALTH_URL: ${{ vars.HEALTH_URL }}
-          # Only the API path deploys an exact version; the webhook path deploys "latest",
-          # which is the same build, so the check is valid for both.
-          EXPECTED_VERSION: ${{ needs.images.outputs.tag }}
         run: node deploy/portainer.mjs wait-healthy
 
       - name: Smoke test of production
@@ -138,6 +141,15 @@ jobs:
           SMOKE_TENANT_ID: ${{ secrets.SMOKE_TENANT_ID }}
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
-          # Only meaningful after the wait above; the webhook path does not pin a version.
-          EXPECTED_VERSION: ${{ vars.HEALTH_URL != '' && needs.images.outputs.tag || '' }}
         run: node deploy/smoke-test.mjs
+
+  # A name to see in the run and in the list of checks. The job above is green in this case
+  # too, and GitHub may list it as a deployment to "production" because it uses that
+  # environment.
+  not-deployed:
+    name: Nothing was deployed
+    needs: deploy
+    if: ${{ needs.deploy.outputs.configured == 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Deployment is not set up. The images were built and pushed, but the running stack was not touched. See deploy/README.md."

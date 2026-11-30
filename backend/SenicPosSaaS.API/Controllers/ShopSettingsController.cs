@@ -23,6 +23,13 @@ public class ShopSettingsController : TenantControllerBase
     public async Task<ActionResult<ShopSettingsDto>> Get(CancellationToken cancellationToken) =>
         Ok(await _settings.GetAsync(TenantId, cancellationToken));
 
+    /// <summary>The shop code, for the people who tell new staff how to sign in.</summary>
+    [HttpGet("login-code")]
+    [Authorize(Roles = Roles.Managers)]
+    [ProducesResponseType(typeof(LoginCodeDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<LoginCodeDto>> GetLoginCode(CancellationToken cancellationToken) =>
+        Ok(await _settings.GetLoginCodeAsync(TenantId, cancellationToken));
+
     [HttpPut]
     [Authorize(Roles = Roles.Managers)]
     [ProducesResponseType(typeof(ShopSettingsDto), StatusCodes.Status200OK)]

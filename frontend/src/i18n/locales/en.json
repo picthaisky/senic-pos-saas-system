@@ -64,13 +64,15 @@
   },
   "auth": {
     "title": "Sign in",
-    "tenantId": "Tenant ID",
+    "shopCode": "Shop code",
+    "shopCodeHint": "For example K7RM-4WXC. Your shop's long tenant ID works too.",
+    "forgotPassword": "Forgot your password? Ask your shop's owner or administrator. If nobody in the shop can sign in, contact your provider.",
     "email": "Email",
     "password": "Password",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "submit": "Sign in",
-    "invalidCredentials": "Incorrect tenant ID, email or password",
+    "invalidCredentials": "Incorrect shop code, email or password",
     "passwordTooShort": "Password must be at least 6 characters",
     "mockHint": "Mock mode: any email and password (6+ characters) works. Start the email with admin@, cashier@ or viewer@ to try each role.",
     "tooManyAttempts": "Too many sign-in attempts. Please wait a while and try again."
@@ -208,6 +210,15 @@
     "passwordChanged": "Password changed",
     "wrongCurrentPassword": "The current password is incorrect"
   },
+  "recovery": {
+    "title": "Set a new password",
+    "intro": "{{name}}, choose a new password for your owner account at {{shop}}.",
+    "passwordHint": "At least 8 characters. Every device signed in to this account will be signed out.",
+    "submit": "Set password",
+    "done": "Your password has been changed. Sign in with these details and your new password.",
+    "toSignIn": "Go to sign-in",
+    "linkMissing": "Open the link from your email again. If it no longer works, ask your provider for a new one."
+  },
   "audit": {
     "time": "Time",
     "user": "By",
@@ -235,7 +246,8 @@
       "User": "User",
       "ShopSettings": "Shop settings",
       "Tenant": "Shop details at the provider",
-      "TenantEntitlement": "Plan"
+      "TenantEntitlement": "Plan",
+      "OwnerRecovery": "Password recovery link for an owner"
     },
     "fieldsOf": {
       "TenantEntitlement": {
@@ -272,6 +284,10 @@
       "role": "Role",
       "passwordHash": "Password changed",
       "ownerEmail": "Owner's email",
+      "loginCode": "Shop code",
+      "reason": "Reason",
+      "expiresAt": "Link works until",
+      "usedAt": "Link used",
       "version": "Plan version",
       "planCode": "Plan code",
       "planName": "Plan",
@@ -314,6 +330,16 @@
     "endingSoon_other": "The plan ends in {{count}} days",
     "ended": "The paid period of the plan has ended",
     "blocked": "The plan does not allow the shop to be used at the moment. Please contact your provider.",
+    "blockedBy": {
+      "Suspended": "The plan is suspended, so the shop cannot be used. Please contact your provider.",
+      "Cancelled": "The plan has been cancelled, so the shop cannot be used. Please contact your provider.",
+      "Expired": "The plan has expired, so the shop cannot be used. Please contact your provider."
+    },
+    "blockedSince": "The shop cannot be used since {{time}}, when the plan's time ran out. Please contact your provider.",
+    "pastDue": "Payment is overdue. Please contact your provider.",
+    "pastDueUntil": "Payment is overdue. The shop can be used until {{time}}. Please contact your provider.",
+    "blockAfter": "The shop stops working",
+    "notEnforced": "This is shown for information only. The plan does not limit the shop yet, whatever its status and dates.",
     "limits": "Limits",
     "used": "{{used}} of {{limit}}",
     "unlimited": "{{used}} (no limit)",
@@ -341,6 +367,11 @@
     "taxId": "Taxpayer ID",
     "taxIdHint": "13 digits; may be left empty until it is needed",
     "taxIdInvalid": "Must be 13 digits",
+    "shopCode": "Shop code",
+    "shopCodeHint": "Everyone in the shop types this code to sign in. Give it to new staff together with their email and first password.",
+    "copyShopCode": "Copy",
+    "shopCodeCopied": "Shop code copied",
+    "shopCodeNotCopied": "Could not copy. Select the code and copy it yourself.",
     "branch": "Branch",
     "branchHint": "For example: Head office, or Branch 00001",
     "receiptFooter": "Receipt footer",
@@ -607,7 +638,7 @@
     "data_changed": "The data was changed by someone else. Reload and try again.",
     "cannot_change_own_account": "You cannot change your own role or deactivate your own account",
     "last_owner": "The shop must keep at least one active owner",
-    "sign_in_failed": "Incorrect shop ID, email or password",
+    "sign_in_failed": "Incorrect shop code, email or password",
     "too_many_sign_in_attempts": "Too many failed sign-in attempts. Wait a while and try again.",
     "period_reversed": "The start date must not be after the end date",
     "period_too_long": "The period may cover at most {{days}} days",
@@ -628,6 +659,7 @@
     "image_too_large": "The picture is larger than {{megabytes}} MB",
     "item_has_sales": "This item has been sold, so it cannot be deleted. Make it inactive instead.",
     "admin_role_restricted": "Only an Admin can add an Admin, make someone an Admin or reset an Admin's password",
+    "recovery_link_invalid": "This link cannot be used. It may have expired, been used already or been replaced by a newer one. Ask your provider for a new link.",
     "subscription_inactive": "The shop's plan does not allow it to be used at the moment. Please contact your provider.",
     "user_limit_reached": "The shop's plan allows {{limit}} active users. Deactivate a user or change plan.",
     "product_limit_reached": "The shop's plan allows {{limit}} items. Delete items or change plan.",

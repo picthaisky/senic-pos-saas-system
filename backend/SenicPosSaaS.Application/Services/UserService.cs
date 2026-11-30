@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.DTOs.Auth;
 using SenicPosSaaS.Application.Interfaces;
@@ -103,10 +101,11 @@ public class UserService : IUserService
         user.Role = newRole;
         user.IsActive = newActive;
         user.UpdatedAt = DateTime.UtcNow;
-        await _users.UpdateAsync(user, cancellationToken);
+        // Not UpdateAsync, which writes every column: it would put the old password back over
+        // one that was set at the same moment. Only what changed above is saved.
 
         if (deactivating)
-            await RevokeSessionsAsync(user.Id, exceptTokenHash: null, cancellationToken);
+            await UserSessions.RevokeAsync(_refreshTokens, user.Id, exceptTokenHash: null, cancellationToken);
 
         await _users.SaveChangesAsync(cancellationToken);
         await seat.CommitAsync(cancellationToken);
@@ -132,7 +131,7 @@ public class UserService : IUserService
         if (user == null || !user.IsActive || !_passwordHasher.Verify(user.PasswordHash, currentPassword))
             return false;
 
-        var keep = string.IsNullOrEmpty(currentRefreshToken) ? null : HashToken(currentRefreshToken);
+        var keep = string.IsNullOrEmpty(currentRefreshToken) ? null : SecretToken.Hash(currentRefreshToken);
         await SetPasswordAsync(user, newPassword, keep, cancellationToken);
         return true;
     }
@@ -164,25 +163,9 @@ public class UserService : IUserService
         await _users.UpdateAsync(user, cancellationToken);
 
         // Whoever knew the old password, or holds a stolen session, is signed out.
-        await RevokeSessionsAsync(user.Id, exceptTokenHash, cancellationToken);
+        await UserSessions.RevokeAsync(_refreshTokens, user.Id, exceptTokenHash, cancellationToken);
         await _users.SaveChangesAsync(cancellationToken);
     }
-
-    /// <summary>Marks the user's refresh tokens as revoked. Saved by the caller, together with its own change.</summary>
-    private async Task RevokeSessionsAsync(Guid userId, string? exceptTokenHash, CancellationToken cancellationToken)
-    {
-        var now = DateTime.UtcNow;
-        var active = await _refreshTokens.FindAsync(t => t.UserId == userId && t.RevokedAt == null, cancellationToken);
-        foreach (var token in active.Where(t => t.TokenHash != exceptTokenHash))
-        {
-            token.RevokedAt = now;
-            await _refreshTokens.UpdateAsync(token, cancellationToken);
-        }
-    }
-
-    /// <summary>Must match how AuthService stores refresh tokens.</summary>
-    private static string HashToken(string token) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     private static ManagedUserDto MapToDto(User user) => new()
     {

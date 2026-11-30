@@ -94,6 +94,8 @@ public class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Jwt:Key", "integration-test-signing-key-0123456789abcdef");
         builder.UseSetting("LoginProtection:RequestsPerMinutePerIp", "100000");
         builder.UseSetting("Storage:Path", UploadsPath);
+        builder.UseSetting("OwnerRecovery:PublicUrl", "https://pos.example.com");
+        builder.UseSetting("OwnerRecovery:RequestsPerMinutePerIp", "100000");
         // Only the hashes are configured, as in production.
         builder.UseSetting("PlatformIntegration:InternalPort", InternalPort.ToString());
         builder.UseSetting("PlatformIntegration:AllowedNetworks:0", $"{PlatformAddress}/32");
@@ -125,11 +127,18 @@ public class ApiFactory : WebApplicationFactory<Program>
                     services.Remove(descriptor);
                 services.AddSingleton<IPlatformConnectionInfo, TestConnectionInfo>();
             }
+
+            ConfigureTestServices(services);
         });
     }
 
     /// <summary>True for a factory that listens on real sockets, where the API can look for itself.</summary>
     protected virtual bool UseRealConnectionInfo => false;
+
+    /// <summary>Services a specialised factory replaces.</summary>
+    protected virtual void ConfigureTestServices(IServiceCollection services)
+    {
+    }
 
     /// <summary>Extra configuration for a specialised factory.</summary>
     protected virtual void ConfigureSettings(IWebHostBuilder builder)

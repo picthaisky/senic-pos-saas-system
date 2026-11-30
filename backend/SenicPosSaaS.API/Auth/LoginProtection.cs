@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
@@ -25,9 +27,10 @@ public class LoginProtectionOptions
 }
 
 /// <summary>
-/// Slows down password guessing by locking an account (tenant + email) after repeated failures.
-/// It tracks the name that was typed, whether or not such an account exists, so the answer does
-/// not reveal which accounts are real.
+/// Slows down password guessing by locking an account (shop + email) after repeated failures.
+/// The shop is <c>SignInShop.Key</c>: its tenant id, whether its code or its id was typed, so
+/// changing between the two gives no extra attempts. It tracks what was typed, whether or not
+/// such a shop or account exists, so the answer does not reveal which are real.
 ///
 /// The counters live in this process's memory: they reset on restart and are not shared between
 /// instances. That is enough for the single-instance deployment; several instances need a shared
@@ -53,15 +56,19 @@ public class LoginAttemptLimiter
         _time = time;
     }
 
-    private static string Key(Guid? tenantId, string email) =>
-        $"login-attempts:{tenantId}:{email.Trim().ToLowerInvariant()}";
+    // A digest, so that a key is the same size whatever was typed.
+    private static string Key(string shopKey, string email)
+    {
+        var typed = Encoding.UTF8.GetBytes($"{shopKey}\n{email.Trim().ToLowerInvariant()}");
+        return $"login-attempts:{Convert.ToHexString(SHA256.HashData(typed))}";
+    }
 
     /// <summary>True while the account is locked; <paramref name="retryAfter"/> says for how much longer.</summary>
-    public bool IsLocked(Guid? tenantId, string email, out TimeSpan retryAfter)
+    public bool IsLocked(string shopKey, string email, out TimeSpan retryAfter)
     {
         lock (_gate)
         {
-            if (_cache.TryGetValue(Key(tenantId, email), out Attempts? attempts) && attempts!.LockedUntil is { } until)
+            if (_cache.TryGetValue(Key(shopKey, email), out Attempts? attempts) && attempts!.LockedUntil is { } until)
             {
                 retryAfter = until - _time.GetUtcNow();
                 if (retryAfter > TimeSpan.Zero) return true;
@@ -72,12 +79,12 @@ public class LoginAttemptLimiter
         return false;
     }
 
-    public void RecordFailure(Guid? tenantId, string email)
+    public void RecordFailure(string shopKey, string email)
     {
         var window = TimeSpan.FromMinutes(_options.LockoutMinutes);
         lock (_gate)
         {
-            var key = Key(tenantId, email);
+            var key = Key(shopKey, email);
             var attempts = _cache.TryGetValue(key, out Attempts? existing) ? existing! : new Attempts();
             attempts.Failures++;
             if (attempts.Failures >= _options.MaxFailedAttempts)
@@ -88,9 +95,10 @@ public class LoginAttemptLimiter
         }
     }
 
-    public void RecordSuccess(Guid? tenantId, string email)
+    /// <summary>Forgets the account's failures, and with them its lock: a right password, or a new one.</summary>
+    public void RecordSuccess(string shopKey, string email)
     {
         lock (_gate)
-            _cache.Remove(Key(tenantId, email));
+            _cache.Remove(Key(shopKey, email));
     }
 }

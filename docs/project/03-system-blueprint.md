@@ -74,7 +74,7 @@ flowchart TD
 
 | ส่วน | ที่อยู่ | หน้าที่ |
 | --- | --- | --- |
-| Controllers | `API/Controllers` | Auth, Inventory, Customers, Orders, Dashboard, Subscriptions, Push, Health |
+| Controllers | `API/Controllers` | Auth, Inventory, Customers, Orders, Dashboard, Subscriptions, Push, Health, OwnerRecovery (สาธารณะ) และ PlatformIntegration (เฉพาะ internal port) |
 | การยืนยันตัวตน | `API/Auth` | สร้าง JWT, hash รหัสผ่าน, อ่านผู้ใช้ปัจจุบันจาก token, แปลง exception เป็น ProblemDetails |
 | Real-time | `API/Realtime` | `NotificationsHub` และตัวกระจาย event |
 | Push | `API/Push` | ตัวส่ง Web Push, คิวใน memory, background worker |
@@ -201,7 +201,7 @@ erDiagram
   }
 ```
 
-- "ร้าน" (tenant) ไม่มีตารางของตัวเอง เป็นเพียง `TenantId` ที่ปรากฏในข้อมูล และมีแถว `Subscription` หนึ่งแถวต่อร้าน
+- "ร้าน" (tenant) มีทะเบียนในตาราง `Tenants` ซึ่งเก็บรหัสร้าน (`LoginCode`) ด้วย แพ็กเกจปัจจุบันอยู่ใน `TenantEntitlements` ลิงก์กู้บัญชีอยู่ใน `OwnerRecoveries` (เก็บเฉพาะ hash ของ token) ส่วน `Subscriptions` เป็นตารางเดิมที่อ่านเพื่อนำเข้าเท่านั้น
 - ข้อมูลของร้านสืบทอดจาก `TenantEntity` ส่วน `OrderItem` และ `RefreshToken` ไม่มี `TenantId` แต่ถูกกรองตามแม่ของมัน
 - รายละเอียดคอลัมน์และ index อยู่ใน [ข้อกำหนดทางเทคนิค](04-technical-design-and-specifications.md)
 
@@ -231,7 +231,7 @@ flowchart LR
 sequenceDiagram
   participant B as เบราว์เซอร์
   participant A as API
-  B->>A: POST /api/auth/login (tenantId, email, password)
+  B->>A: POST /api/auth/login (รหัสร้านหรือ tenant id, email, password)
   A-->>B: accessToken (15 นาที) + cookie refresh (HttpOnly, 7 วัน)
   Note over B: เก็บ accessToken ใน memory เท่านั้น
   B->>A: request พร้อม Bearer token
@@ -308,13 +308,14 @@ sequenceDiagram
 | รหัสผ่าน | Hash ด้วยตัว hash ของ ASP.NET Core Identity (PBKDF2 พร้อม salt) |
 | Access token | JWT อายุ 15 นาที มี claim ผู้ใช้ ร้าน และบทบาท เก็บใน memory ของเบราว์เซอร์ |
 | Refresh token | สุ่ม 32 byte, เก็บเฉพาะ hash ในฐานข้อมูล, ใช้ได้ครั้งเดียว, ส่งผ่าน cookie `HttpOnly; Secure; SameSite=Strict; Path=/api/auth` |
-| สิทธิ์ | ทุก endpoint ต้อง login ยกเว้น login, refresh, logout, health และกำหนดบทบาทต่อ endpoint |
+| สิทธิ์ | ทุก endpoint ต้อง login ยกเว้น login, refresh, logout, การกู้บัญชีด้วยลิงก์, รูปสินค้า และ health และกำหนดบทบาทต่อ endpoint ส่วน integration API ใช้ internal port, ที่อยู่ที่อนุญาต และ key |
 | การแยกร้าน | ตามหัวข้อ 6 |
 | Push | Endpoint ต้องเป็น `https` ของ push service ที่อนุญาต เพื่อกันการใช้ server ยิงไปที่อื่น |
 | ความลับ | ไม่อยู่ใน repo, production อ่านจากตัวแปรของ stack, API ไม่ start ถ้าไม่มี `Jwt:Key` |
 | CORS | อนุญาตเฉพาะ origin ที่ตั้งค่า |
 
-ช่องว่างที่ทราบ: ไม่มีการจำกัดจำนวนครั้งที่ login ผิด, ไม่มี audit trail, endpoint ข้ามร้านของ Subscription ใช้สิทธิ์ Admin ของร้าน
+ช่องว่างที่เคยพบถูกแก้แล้ว: มีการล็อกเมื่อ login ผิดหลายครั้ง, มี audit trail และ endpoint ข้ามร้านของ Subscription ถูกลบ
+ที่ยังเหลือ: ตัวนับการ login อยู่ใน memory ของ instance เดียว, access token ที่ออกไปแล้วใช้ได้จนหมดอายุ (ไม่เกิน 15 นาที) และยังไม่มี impersonation
 
 ## 9. ข้อจำกัดของสถาปัตยกรรมปัจจุบัน
 

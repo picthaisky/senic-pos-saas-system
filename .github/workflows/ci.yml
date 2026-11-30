@@ -51,6 +51,20 @@ jobs:
       # After the build: the app must stay within its size budget (scripts/check-bundle.mjs).
       - run: npm run check:bundle
 
+  contract:
+    name: Integration contract
+    # The real API on an empty database, asked what the tenants platform asks, and every answer
+    # checked against contracts/product-integration.v1.yaml (a copy of the platform's file).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: node deploy/contract-check.mjs
+
   deploy-files:
     name: Deployment files
     runs-on: ubuntu-latest

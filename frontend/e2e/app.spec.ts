@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 // Texts are the Thai UI strings (the default language).
 
 const account = {
+  /** The tenant id, until a test has read the shop code: from then on the code, as people type it. */
   tenantId: process.env.E2E_TENANT_ID ?? '',
   email: process.env.E2E_EMAIL ?? '',
   password: process.env.E2E_PASSWORD ?? '',
@@ -19,7 +20,7 @@ async function shot(page: Page, name: string) {
 
 async function signIn(page: Page) {
   await page.goto('/')
-  await page.getByLabel('รหัสร้าน (Tenant ID)').fill(account.tenantId)
+  await page.getByLabel('รหัสร้าน').fill(account.tenantId)
   await page.getByLabel('อีเมล').fill(account.email)
   await page.getByLabel('รหัสผ่าน', { exact: true }).fill(account.password)
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click()
@@ -68,7 +69,7 @@ test('rejects a wrong password and signs in with the right one', async ({ page }
   await expect(page.getByRole('button', { name: 'เข้าสู่ระบบ' })).toBeVisible()
   await shot(page, '01-login')
 
-  await page.getByLabel('รหัสร้าน (Tenant ID)').fill(account.tenantId)
+  await page.getByLabel('รหัสร้าน').fill(account.tenantId)
   await page.getByLabel('อีเมล').fill(account.email)
   await page.getByLabel('รหัสผ่าน', { exact: true }).fill('wrong-password-123')
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click()
@@ -93,12 +94,36 @@ test('stays signed in after a reload and signs out', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'เข้าสู่ระบบ' })).toBeVisible()
 })
 
+test('takes the token of a recovery link out of the address bar and sends it in no address', async ({
+  page,
+}) => {
+  const token = 'e2e-token-that-does-not-exist'
+  const addresses: string[] = []
+  page.on('request', (request) => addresses.push(request.url()))
+
+  await page.goto(`/auth/recovery#token=${token}`)
+
+  await expect(page.getByRole('alert')).toContainText('ใช้ลิงก์นี้ไม่ได้')
+  await expect(page).toHaveURL(/\/auth\/recovery$/)
+  expect(addresses.some((url) => url.endsWith('/api/auth/owner-recovery/check'))).toBe(true)
+  // Playwright reports the page's own address with its fragment, which is never sent.
+  expect(addresses.filter((url) => url.split('#')[0].includes(token))).toEqual([])
+})
+
 test('adds an item, sells it at the till and sees the stock go down', async ({ page }) => {
   await signIn(page)
 
   // The shop says it is registered for VAT, with the tax already in its prices. Every later
   // test in this file sells in this shop.
   await page.getByRole('link', { name: 'ตั้งค่าร้าน' }).click()
+
+  // Every later test signs in with the shop code shown here, in small letters and with a space
+  // for the dash. No test of its own: all tests share one address, and the API allows it only
+  // 60 sign-ins and refreshes a minute, which this file comes close to.
+  const shopCode = page.locator('section', { hasText: 'รหัสร้าน' }).locator('code')
+  await expect(shopCode).toHaveText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/)
+  account.tenantId = (await shopCode.textContent())!.toLowerCase().replace('-', ' ')
+
   await page.getByLabel('ชื่อร้าน').fill('ร้านทดสอบ E2E')
   await page.getByLabel('ร้านกับ VAT').selectOption('Inclusive')
   await page.getByLabel('ยอดซื้อกี่บาทต่อ 1 แต้ม').fill('25')
@@ -638,7 +663,7 @@ test('adds a cashier who signs in, changes their password, and is later deactiva
   const till = await device.newPage()
   const signInAsStaff = async (password: string) => {
     await till.goto('/')
-    await till.getByLabel('รหัสร้าน (Tenant ID)').fill(account.tenantId)
+    await till.getByLabel('รหัสร้าน').fill(account.tenantId)
     await till.getByLabel('อีเมล').fill(staff.email)
     await till.getByLabel('รหัสผ่าน', { exact: true }).fill(password)
     await till.getByRole('button', { name: 'เข้าสู่ระบบ' }).click()

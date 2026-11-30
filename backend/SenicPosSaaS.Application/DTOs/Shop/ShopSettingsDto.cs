@@ -3,6 +3,13 @@ using SenicPosSaaS.Domain.Enums;
 
 namespace SenicPosSaaS.Application.DTOs.Shop;
 
+/// <summary>GET /api/shop-settings/login-code.</summary>
+public class LoginCodeDto
+{
+    /// <summary>The shop code, e.g. "K7RM-4WXC". Null when the shop has none; its users then type the tenant id.</summary>
+    public string? LoginCode { get; set; }
+}
+
 /// <summary>GET and PUT /api/shop-settings. PUT replaces every field.</summary>
 public class ShopSettingsDto
 {

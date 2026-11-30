@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using SenicPosSaaS.API.Auth;
 using SenicPosSaaS.Domain.Common;
 using SenicPosSaaS.Infrastructure.Data;
 
@@ -133,6 +136,48 @@ public class LoginLockoutTests : IClassFixture<ApiFactory>
         // Same answer as for a real account, so the response does not reveal which accounts exist.
         (await client.PostAsJsonAsync("/api/auth/login", Credentials("nobody@a.test", "guess")))
             .StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+}
+
+public class LoginAttemptLimiterTests
+{
+    /// <summary>Remembers the keys that entries are stored under.</summary>
+    private sealed class RecordingCache : IMemoryCache
+    {
+        private readonly MemoryCache _inner = new(new MemoryCacheOptions());
+
+        public List<object> Keys { get; } = new();
+
+        public ICacheEntry CreateEntry(object key)
+        {
+            Keys.Add(key);
+            return _inner.CreateEntry(key);
+        }
+
+        public void Remove(object key) => _inner.Remove(key);
+
+        public bool TryGetValue(object key, out object? value) => _inner.TryGetValue(key, out value);
+
+        public void Dispose() => _inner.Dispose();
+    }
+
+    [Fact]
+    public void WhatIsRemembered_IsTheSameSize_HoweverMuchWasTyped()
+    {
+        var cache = new RecordingCache();
+        var limiter = new LoginAttemptLimiter(cache, Options.Create(new LoginProtectionOptions { MaxFailedAttempts = 2 }), TimeProvider.System);
+        var longEmail = $"{new string('a', 100_000)}@shop.test";
+
+        limiter.RecordFailure("shop", "a@shop.test");
+        limiter.RecordFailure("shop", longEmail);
+        limiter.RecordFailure("shop", $"  {longEmail.ToUpperInvariant()} ");
+
+        cache.Keys.Cast<string>().Select(key => key.Length).Distinct().Should().ContainSingle().Which.Should().BeLessThan(100);
+        // Still one count per account, and none shared between accounts.
+        limiter.IsLocked("shop", longEmail, out _).Should().BeTrue();
+        limiter.IsLocked("shop", "a@shop.test", out _).Should().BeFalse();
+        limiter.IsLocked("shop2", longEmail, out _).Should().BeFalse();
+        limiter.IsLocked("sh", $"op\n{longEmail}", out _).Should().BeFalse();
     }
 }
 

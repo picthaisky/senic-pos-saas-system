@@ -4,13 +4,11 @@ import { useTranslation } from 'react-i18next'
 import { InstallAppButton } from '@/components/PwaPrompt'
 import { PushToggle } from '@/components/PushToggle'
 import { Button, ConfirmDialog } from '@/components/ui'
-import { authApi } from '@/features/auth/api'
 import { ChangePasswordModal } from '@/features/auth/components/ChangePasswordModal'
+import { signOut } from '@/features/auth/sign-out'
 import { OfflineQueueButton } from '@/features/pos/components/OfflineQueue'
 import { exportQueue } from '@/features/pos/offline/export'
 import { useOrderQueue } from '@/features/pos/offline/queue'
-import { disablePush } from '@/lib/push'
-import { useAuthStore } from '@/stores/auth'
 import { useNetworkStore } from '@/stores/network'
 import { useThemeStore } from '@/stores/theme'
 
@@ -18,7 +16,6 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const { t, i18n } = useTranslation()
   const theme = useThemeStore((state) => state.theme)
   const toggleTheme = useThemeStore((state) => state.toggleTheme)
-  const clearSession = useAuthStore((state) => state.clearSession)
   const online = useNetworkStore((state) => state.online)
   const [loggingOut, setLoggingOut] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
@@ -28,15 +25,7 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   async function handleLogout() {
     setConfirmingLogout(false)
     setLoggingOut(true)
-    // While the access token still works: stop this browser receiving this user's alerts,
-    // so the next person to use the device does not get them.
-    await disablePush().catch(() => {})
-    try {
-      await authApi.logout()
-    } catch {
-      // Sign out locally even if the server call fails; the access token is dropped either way.
-    }
-    clearSession() // RequireAuth redirects to the login page
+    await signOut() // RequireAuth then redirects to the login page
   }
 
   const ThemeIcon = theme === 'light' ? Moon : Sun

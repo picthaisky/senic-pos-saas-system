@@ -14,7 +14,8 @@ namespace SenicPosSaaS.Application.Services;
 
 /// <summary>
 /// What the tenants platform does to this product through the integration API: register and
-/// update tenants, replace their entitlement, read their usage. It works across tenants, so it
+/// update tenants, replace their entitlement, read their usage and, for the import, the
+/// subscription each had before the platform (read-only). It works across tenants, so it
 /// must only ever be reached through the integration API's access checks, never from a
 /// tenant's own request.
 /// </summary>
@@ -56,28 +57,34 @@ public class PlatformTenantService : IPlatformTenantService
 
     private readonly ITenantRepository _tenants;
     private readonly IRepository<TenantEntitlement> _entitlements;
+    private readonly IRepository<Subscription> _legacySubscriptions;
     private readonly IRepository<ShopSettings> _settings;
     private readonly IRepository<User> _users;
     private readonly IRepository<AuditLog> _auditLogs;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IEntitlementService _usage;
+    private readonly ILoginCodeGenerator _loginCodes;
 
     public PlatformTenantService(
         ITenantRepository tenants,
         IRepository<TenantEntitlement> entitlements,
+        IRepository<Subscription> legacySubscriptions,
         IRepository<ShopSettings> settings,
         IRepository<User> users,
         IRepository<AuditLog> auditLogs,
         IPasswordHasher passwordHasher,
-        IEntitlementService usage)
+        IEntitlementService usage,
+        ILoginCodeGenerator loginCodes)
     {
         _tenants = tenants;
         _entitlements = entitlements;
+        _legacySubscriptions = legacySubscriptions;
         _settings = settings;
         _users = users;
         _auditLogs = auditLogs;
         _passwordHasher = passwordHasher;
         _usage = usage;
+        _loginCodes = loginCodes;
     }
 
     public async Task<PageDto<TenantStateDto>> ListAsync(int page, int pageSize, CancellationToken cancellationToken = default)
@@ -86,10 +93,13 @@ public class PlatformTenantService : IPlatformTenantService
         var ids = tenants.Select(t => t.Id).ToList();
         var entitlements = (await _entitlements.FindAsync(e => ids.Contains(e.TenantId), cancellationToken))
             .ToDictionary(e => e.TenantId);
+        // One per tenant at most (unique index on TenantId).
+        var legacy = (await _legacySubscriptions.FindAsync(s => ids.Contains(s.TenantId), cancellationToken))
+            .ToDictionary(s => s.TenantId);
 
         return new PageDto<TenantStateDto>
         {
-            Items = tenants.Select(t => MapToState(t, entitlements.GetValueOrDefault(t.Id))).ToList(),
+            Items = tenants.Select(t => MapToState(t, entitlements.GetValueOrDefault(t.Id), legacy.GetValueOrDefault(t.Id))).ToList(),
             Total = total,
             Page = page,
             PageSize = pageSize
@@ -99,12 +109,13 @@ public class PlatformTenantService : IPlatformTenantService
     public async Task<TenantStateDto?> GetAsync(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var tenant = await _tenants.GetByIdAsync(tenantId, cancellationToken);
-        return tenant == null ? null : MapToState(tenant, await FindEntitlementAsync(tenantId, cancellationToken));
+        return tenant == null ? null : await StateOfAsync(tenant, cancellationToken);
     }
 
     public Task<(TenantStateDto Tenant, bool Created)> UpsertAsync(Guid tenantId, TenantUpsertDto dto, string actor, CancellationToken cancellationToken = default) =>
         // Two creations of the same tenant at once: one wins, the other finds the tenant on its
-        // second attempt and becomes an update.
+        // second attempt and becomes an update. Two tenants that drew the same shop code at
+        // once: the other draws again.
         RetryAsync(() => UpsertOnceAsync(tenantId, dto, actor, cancellationToken));
 
     public Task<EntitlementDto?> PutEntitlementAsync(Guid tenantId, EntitlementDto dto, string actor, CancellationToken cancellationToken = default) =>
@@ -149,6 +160,10 @@ public class PlatformTenantService : IPlatformTenantService
             Note("email", tenant.Email, email);
             Note("phone", tenant.Phone, phone);
             Note("address", tenant.Address, address);
+            // Every tenant gets its code when it is created; this is for one that an older
+            // version of this API created since (after going back to it for a while).
+            var loginCode = tenant.LoginCode ?? await NextLoginCodeAsync(cancellationToken);
+            Note("loginCode", tenant.LoginCode, loginCode);
 
             // The same body again changes nothing and records nothing.
             if (changes.Count > 0)
@@ -158,6 +173,7 @@ public class PlatformTenantService : IPlatformTenantService
                 tenant.Email = email;
                 tenant.Phone = phone;
                 tenant.Address = address;
+                tenant.LoginCode = loginCode;
                 tenant.UpdatedAt = now;
                 tenant.UpdatedBy = actor;
                 await _tenants.UpdateAsync(tenant, cancellationToken);
@@ -165,7 +181,7 @@ public class PlatformTenantService : IPlatformTenantService
                 await _tenants.SaveChangesAsync(cancellationToken);
             }
 
-            return (MapToState(tenant, await FindEntitlementAsync(tenantId, cancellationToken)), false);
+            return (await StateOfAsync(tenant, cancellationToken), false);
         }
 
         tenant = new Tenant
@@ -176,6 +192,7 @@ public class PlatformTenantService : IPlatformTenantService
             Email = email,
             Phone = phone,
             Address = address,
+            LoginCode = await NextLoginCodeAsync(cancellationToken),
             CreatedAt = now,
             CreatedBy = actor
         };
@@ -185,7 +202,8 @@ public class PlatformTenantService : IPlatformTenantService
             ["taxId"] = new(null, taxId),
             ["email"] = new(null, email),
             ["phone"] = new(null, phone),
-            ["address"] = new(null, address)
+            ["address"] = new(null, address),
+            ["loginCode"] = new(null, tenant.LoginCode)
         };
 
         // A shop that was working here before the registry existed (and was missed by the
@@ -232,7 +250,7 @@ public class PlatformTenantService : IPlatformTenantService
         // One save, one transaction: the tenant, its settings, its owner and the audit entry.
         await _tenants.SaveChangesAsync(cancellationToken);
 
-        return (MapToState(tenant, await FindEntitlementAsync(tenantId, cancellationToken)), true);
+        return (await StateOfAsync(tenant, cancellationToken), true);
     }
 
     private async Task<EntitlementDto?> PutEntitlementOnceAsync(Guid tenantId, EntitlementDto dto, string actor, CancellationToken cancellationToken)
@@ -330,19 +348,49 @@ public class PlatformTenantService : IPlatformTenantService
         }
     }
 
+    private Task<string> NextLoginCodeAsync(CancellationToken cancellationToken) =>
+        LoginCodeGenerator.NextFreeAsync(_loginCodes, async code =>
+            await _tenants.CountAsync(t => t.LoginCode == code, cancellationToken) > 0);
+
     private async Task<TenantEntitlement?> FindEntitlementAsync(Guid tenantId, CancellationToken cancellationToken) =>
         (await _entitlements.FindAsync(e => e.TenantId == tenantId, cancellationToken)).FirstOrDefault();
 
-    private static TenantStateDto MapToState(Tenant tenant, TenantEntitlement? entitlement) => new()
+    /// <summary>The tenant with its entitlement and its old subscription, as every answer about one reports it.</summary>
+    private async Task<TenantStateDto> StateOfAsync(Tenant tenant, CancellationToken cancellationToken)
+    {
+        var entitlement = await FindEntitlementAsync(tenant.Id, cancellationToken);
+        var legacy = (await _legacySubscriptions.FindAsync(s => s.TenantId == tenant.Id, cancellationToken)).FirstOrDefault();
+        return MapToState(tenant, entitlement, legacy);
+    }
+
+    private static TenantStateDto MapToState(Tenant tenant, TenantEntitlement? entitlement, Subscription? legacy) => new()
     {
         TenantId = tenant.Id,
+        LoginCode = LoginCode.Format(tenant.LoginCode),
         Name = tenant.Name,
         TaxId = tenant.TaxId,
         Email = tenant.Email,
         Phone = tenant.Phone,
         Address = tenant.Address,
         CreatedAt = AsUtc(tenant.CreatedAt)!.Value,
+        Legacy = legacy == null ? null : MapToLegacy(legacy),
         Entitlement = entitlement == null ? null : MapToDto(entitlement)
+    };
+
+    /// <summary>
+    /// A row of the old Subscriptions table as the contract's LegacySubscription, read the way the
+    /// migrations read it into a version-0 entitlement (<see cref="LegacyCatalog"/>). The old
+    /// product billed by the month at MonthlyFee and renewed a month at a time. ValidUntil is
+    /// EndDate as it is, often in the past for a shop that still works: the old product never
+    /// stopped a shop on a date, so a past date is no reason to stop one now.
+    /// </summary>
+    private static LegacySubscriptionDto MapToLegacy(Subscription subscription) => new()
+    {
+        PlanCode = LegacyCatalog.PlanOf(subscription.Plan).Code,
+        Status = LegacyCatalog.StatusOf(subscription.Status),
+        ValidUntil = AsUtc(subscription.EndDate),
+        BillingCycle = LegacyBillingCycle.Monthly,
+        Price = subscription.MonthlyFee >= 0 ? subscription.MonthlyFee : null
     };
 
     private static EntitlementDto MapToDto(TenantEntitlement entitlement) => new()
