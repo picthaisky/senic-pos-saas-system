@@ -63,6 +63,7 @@ public class PlatformTenantService : IPlatformTenantService
     private readonly IRepository<AuditLog> _auditLogs;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IEntitlementService _usage;
+    private readonly ILoginCodeGenerator _loginCodes;
 
     public PlatformTenantService(
         ITenantRepository tenants,
@@ -72,7 +73,8 @@ public class PlatformTenantService : IPlatformTenantService
         IRepository<User> users,
         IRepository<AuditLog> auditLogs,
         IPasswordHasher passwordHasher,
-        IEntitlementService usage)
+        IEntitlementService usage,
+        ILoginCodeGenerator loginCodes)
     {
         _tenants = tenants;
         _entitlements = entitlements;
@@ -82,6 +84,7 @@ public class PlatformTenantService : IPlatformTenantService
         _auditLogs = auditLogs;
         _passwordHasher = passwordHasher;
         _usage = usage;
+        _loginCodes = loginCodes;
     }
 
     public async Task<PageDto<TenantStateDto>> ListAsync(int page, int pageSize, CancellationToken cancellationToken = default)
@@ -111,7 +114,8 @@ public class PlatformTenantService : IPlatformTenantService
 
     public Task<(TenantStateDto Tenant, bool Created)> UpsertAsync(Guid tenantId, TenantUpsertDto dto, string actor, CancellationToken cancellationToken = default) =>
         // Two creations of the same tenant at once: one wins, the other finds the tenant on its
-        // second attempt and becomes an update.
+        // second attempt and becomes an update. Two tenants that drew the same shop code at
+        // once: the other draws again.
         RetryAsync(() => UpsertOnceAsync(tenantId, dto, actor, cancellationToken));
 
     public Task<EntitlementDto?> PutEntitlementAsync(Guid tenantId, EntitlementDto dto, string actor, CancellationToken cancellationToken = default) =>
@@ -156,6 +160,10 @@ public class PlatformTenantService : IPlatformTenantService
             Note("email", tenant.Email, email);
             Note("phone", tenant.Phone, phone);
             Note("address", tenant.Address, address);
+            // Every tenant gets its code when it is created; this is for one that an older
+            // version of this API created since (after going back to it for a while).
+            var loginCode = tenant.LoginCode ?? await NextLoginCodeAsync(cancellationToken);
+            Note("loginCode", tenant.LoginCode, loginCode);
 
             // The same body again changes nothing and records nothing.
             if (changes.Count > 0)
@@ -165,6 +173,7 @@ public class PlatformTenantService : IPlatformTenantService
                 tenant.Email = email;
                 tenant.Phone = phone;
                 tenant.Address = address;
+                tenant.LoginCode = loginCode;
                 tenant.UpdatedAt = now;
                 tenant.UpdatedBy = actor;
                 await _tenants.UpdateAsync(tenant, cancellationToken);
@@ -183,6 +192,7 @@ public class PlatformTenantService : IPlatformTenantService
             Email = email,
             Phone = phone,
             Address = address,
+            LoginCode = await NextLoginCodeAsync(cancellationToken),
             CreatedAt = now,
             CreatedBy = actor
         };
@@ -192,7 +202,8 @@ public class PlatformTenantService : IPlatformTenantService
             ["taxId"] = new(null, taxId),
             ["email"] = new(null, email),
             ["phone"] = new(null, phone),
-            ["address"] = new(null, address)
+            ["address"] = new(null, address),
+            ["loginCode"] = new(null, tenant.LoginCode)
         };
 
         // A shop that was working here before the registry existed (and was missed by the
@@ -337,6 +348,10 @@ public class PlatformTenantService : IPlatformTenantService
         }
     }
 
+    private Task<string> NextLoginCodeAsync(CancellationToken cancellationToken) =>
+        LoginCodeGenerator.NextFreeAsync(_loginCodes, async code =>
+            await _tenants.CountAsync(t => t.LoginCode == code, cancellationToken) > 0);
+
     private async Task<TenantEntitlement?> FindEntitlementAsync(Guid tenantId, CancellationToken cancellationToken) =>
         (await _entitlements.FindAsync(e => e.TenantId == tenantId, cancellationToken)).FirstOrDefault();
 
@@ -351,6 +366,7 @@ public class PlatformTenantService : IPlatformTenantService
     private static TenantStateDto MapToState(Tenant tenant, TenantEntitlement? entitlement, Subscription? legacy) => new()
     {
         TenantId = tenant.Id,
+        LoginCode = LoginCode.Format(tenant.LoginCode),
         Name = tenant.Name,
         TaxId = tenant.TaxId,
         Email = tenant.Email,

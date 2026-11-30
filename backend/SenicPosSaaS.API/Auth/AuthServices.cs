@@ -52,10 +52,16 @@ public class IdentityPasswordHasher : IPasswordHasher
     private static readonly PasswordHasher<object> Hasher = new();
     private static readonly object NoUser = new();
 
+    /// <summary>The hash of a password nobody knows, made the same way as every other.</summary>
+    private static readonly string Decoy = Hasher.HashPassword(NoUser, Guid.NewGuid().ToString());
+
     public string Hash(string password) => Hasher.HashPassword(NoUser, password);
 
-    public bool Verify(string hash, string password) =>
-        Hasher.VerifyHashedPassword(NoUser, hash, password) != PasswordVerificationResult.Failed;
+    public bool Verify(string? hash, string password)
+    {
+        var matches = Hasher.VerifyHashedPassword(NoUser, hash ?? Decoy, password) != PasswordVerificationResult.Failed;
+        return hash != null && matches;
+    }
 }
 
 /// <summary>Reads the signed-in user from the current request's access token.</summary>

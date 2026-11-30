@@ -145,16 +145,21 @@ builder.Services.AddOptions<LoginProtectionOptions>().BindConfiguration(LoginPro
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<LoginAttemptLimiter>();
+builder.Services.AddOptions<OwnerRecoveryOptions>().BindConfiguration(OwnerRecoveryOptions.SectionName);
+builder.Services.AddSingleton<IOwnerRecoverySettings, OwnerRecoverySettings>();
 builder.Services.AddRateLimiter(limiter =>
 {
-    limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    limiter.AddPolicy(LoginProtectionOptions.RateLimitPolicy, context =>
-    {
-        var perMinute = context.RequestServices.GetRequiredService<IOptions<LoginProtectionOptions>>().Value.RequestsPerMinutePerIp;
-        return RateLimitPartition.GetFixedWindowLimiter(
+    static RateLimitPartition<string> PerAddress(HttpContext context, int perMinute) =>
+        RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1) });
-    });
+
+    limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    limiter.AddPolicy(LoginProtectionOptions.RateLimitPolicy, context => PerAddress(context,
+        context.RequestServices.GetRequiredService<IOptions<LoginProtectionOptions>>().Value.RequestsPerMinutePerIp));
+    // Each policy counts on its own, so a flood of one kind does not stop the other.
+    limiter.AddPolicy(OwnerRecoveryOptions.RateLimitPolicy, context => PerAddress(context,
+        context.RequestServices.GetRequiredService<IOptions<OwnerRecoveryOptions>>().Value.RequestsPerMinutePerIp));
 });
 
 // Behind a reverse proxy the client address and scheme arrive in X-Forwarded-* headers. They
@@ -221,6 +226,8 @@ builder.Services.AddScoped<ISalesReportRepository, SalesReportRepository>();
 // Register Services
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<IOwnerRecoveryService, OwnerRecoveryService>();
+builder.Services.AddSingleton<ILoginCodeGenerator, LoginCodeGenerator>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IShopSettingsService, ShopSettingsService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
@@ -278,6 +285,14 @@ else
 if (platformOptions.EnforceEntitlements)
     app.Logger.LogWarning("Plans are enforced: a tenant without a working entitlement from the tenants platform cannot sign in");
 
+var recoveryUrl = app.Services.GetRequiredService<IOptions<OwnerRecoveryOptions>>().Value.PublicUrl;
+if (app.Services.GetRequiredService<IOwnerRecoverySettings>().PageUrl != null)
+    app.Logger.LogInformation("Owner recovery: links can be made");
+else if (string.IsNullOrWhiteSpace(recoveryUrl))
+    app.Logger.LogInformation("Owner recovery: off (no OwnerRecovery:PublicUrl configured)");
+else
+    app.Logger.LogWarning("Owner recovery: off. OwnerRecovery:PublicUrl must be the root of the app's public https address, such as https://pos.example.com");
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -291,6 +306,7 @@ if (app.Environment.IsDevelopment())
 //   single-instance deployment (Docker Compose); with several replicas starting at once, run
 //   `dotnet ef database update` as a separate step instead.
 // - Bootstrap:* creates the first user of a new installation (see BootstrapOptions).
+// - After either, every tenant that still has no shop code gets one.
 var bootstrap = app.Configuration.GetSection(BootstrapOptions.SectionName).Get<BootstrapOptions>() ?? new BootstrapOptions();
 var migrateOnStartup = app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Database:MigrateOnStartup");
 if (migrateOnStartup || bootstrap.IsConfigured)
@@ -305,8 +321,16 @@ if (migrateOnStartup || bootstrap.IsConfigured)
     if (app.Environment.IsDevelopment())
         await DbInitializer.SeedAsync(context, passwordHasher, app.Configuration["Seed:DemoPassword"]);
 
-    if (await DbInitializer.BootstrapOwnerAsync(context, passwordHasher, bootstrap))
-        app.Logger.LogWarning("Bootstrap: created the first user {Email} for tenant {TenantId}. Remove Bootstrap__OwnerPassword from the configuration now.", bootstrap.OwnerEmail, bootstrap.TenantId);
+    var loginCodes = scope.ServiceProvider.GetRequiredService<ILoginCodeGenerator>();
+    var bootstrapped = await DbInitializer.BootstrapOwnerAsync(context, passwordHasher, bootstrap, loginCodes);
+    var assigned = await DbInitializer.AssignMissingLoginCodesAsync(context, loginCodes);
+    if (assigned > 0)
+        app.Logger.LogInformation("Gave a shop code to {Count} tenant(s) that had none", assigned);
+    if (bootstrapped)
+    {
+        var shopCode = await context.Tenants.Where(t => t.Id == bootstrap.TenantId).Select(t => t.LoginCode).SingleAsync();
+        app.Logger.LogWarning("Bootstrap: created the first user {Email} for tenant {TenantId}, shop code {ShopCode}. Remove Bootstrap__OwnerPassword from the configuration now.", bootstrap.OwnerEmail, bootstrap.TenantId, SenicPosSaaS.Domain.Common.LoginCode.Format(shopCode));
+    }
 }
 
 app.UseSerilogRequestLogging();

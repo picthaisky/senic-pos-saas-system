@@ -14,8 +14,8 @@ Backend ทำตาม contract นี้ครบแล้ว และมี 
 | รูปแบบข้อมูล      | JSON, ชื่อ field เป็น camelCase                                                                                      | ✅            |
 | Enum           | ส่งเป็น string เช่น `"Cash"`, `"Completed"`                                                                          | ✅            |
 | วันที่            | ISO 8601 UTC เช่น `2026-11-27T08:30:00Z`                                                                           | ✅            |
-| Tenant         | อ่านจาก claim `tenantId` ใน JWT เท่านั้น ไม่รับจาก URL หรือ body                                                         | ✅            |
-| Authentication | `Authorization: Bearer <accessToken>` ทุก endpoint ยกเว้น `/api/auth/login`, `/api/auth/refresh`, `/health`         | ✅            |
+| Tenant         | หลัง login อ่านจาก claim `tenantId` ใน JWT เท่านั้น ไม่รับจาก URL หรือ body                                                         | ✅            |
+| Authentication | `Authorization: Bearer <accessToken>` ทุก endpoint ยกเว้น `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/owner-recovery/*`, `/api/images/*`, `/health`, `/health/ready` (integration API ใน §7 ใช้ key แยก)         | ✅            |
 | Error          | RFC 7807 `ProblemDetails` (`title`, `status`, `detail`, `errors`) พร้อม `code` และ `params` (ดูหัวข้อ "รหัสของ error") | ✅            |
 | CORS           | อนุญาตเฉพาะ origin ของ frontend และ `AllowCredentials`                                                             | ✅            |
 
@@ -85,10 +85,13 @@ Role ที่ใช้: `Admin`, `Owner`, `Cashier`, `Viewer`
 | POST   | `/api/auth/logout`          | ยกเลิก refresh token    |
 | GET    | `/api/auth/me`              | ข้อมูลผู้ใช้ปัจจุบัน           |
 | POST   | `/api/auth/change-password` | ผู้ใช้เปลี่ยนรหัสผ่านของตัวเอง |
+| POST   | `/api/auth/owner-recovery/check` | ดูว่าลิงก์กู้บัญชีเป็นของใคร (ไม่ต้อง login) |
+| POST   | `/api/auth/owner-recovery/complete` | ตั้งรหัสผ่านใหม่ด้วยลิงก์กู้บัญชี (ไม่ต้อง login) |
 
 ```jsonc
 // POST /api/auth/login  request
-{ "tenantId": "guid", "email": "cashier@shop.com", "password": "..." }
+// tenantId เป็นรหัสร้าน (shop code) หรือ tenant id ก็ได้
+{ "tenantId": "K7RM-4WXC", "email": "cashier@shop.com", "password": "..." }
 
 // 200 response (ใช้รูปแบบเดียวกันกับ /refresh)
 {
@@ -103,12 +106,31 @@ Role ที่ใช้: `Admin`, `Owner`, `Cashier`, `Viewer`
   และหมุน (rotate) ทุกครั้งที่เรียก `/refresh` frontend ไม่เห็นค่า token นี้
 - Token ที่หมดอายุหรือถูกยกเลิกเกิน 7 วันถูกลบโดยงานเบื้องหลังวันละครั้ง
 
+### รหัสร้าน (shop code) ✅
+
+- ทุกร้านมีรหัสร้านสุ่ม 8 ตัว แสดงเป็น `K7RM-4WXC` จากตัวอักษรที่ไม่สับสนกัน (`234679CDFGHJKMNPQRTVWXY`) สุ่มด้วยตัวสร้างเลขสุ่มที่ปลอดภัย
+  จึงใช้เดารหัสของร้านอื่นหรือนับจำนวนร้านไม่ได้ รหัสไม่ใช่ความลับ (login ยังต้องมีอีเมลและรหัสผ่าน) และไม่เปลี่ยนหลังสร้าง
+- ช่อง `tenantId` ของ `/login` รับทั้งรหัสร้านและ tenant id เดิม ตัวพิมพ์เล็กใหญ่ ช่องว่าง และขีดไม่มีผล client เดิมที่ส่ง tenant id ใช้ได้ต่อโดยไม่ต้องแก้
+  ค่าที่ไม่ใช่ทั้งสองแบบได้ `401` `sign_in_failed` (เดิมได้ `400`) ค่าว่างหรือยาวเกิน 100 ตัวอักษรได้ `400`
+- `/login` ไม่สนใจ access token ที่ส่งมาด้วย เบราว์เซอร์ที่ login ร้านหนึ่งอยู่จึง login อีกร้านได้ ส่วน `/refresh` ทำงานเหมือนเดิม
+- ผู้จัดการร้านดูและคัดลอกรหัสได้ที่หน้าตั้งค่าร้าน (`GET /api/shop-settings/login-code`, §4) หน้า login จำค่าที่ใช้สำเร็จล่าสุดไว้บนเครื่อง รวมถึง tenant id ที่เครื่องเคยจำไว้
+- **ร้านที่มีอยู่แล้ว** ได้รหัสจาก migration `AddLoginCodesAndOwnerRecoveries` **ร้านใหม่**ได้รหัสตอนสร้าง (integration API, bootstrap และ seed) ถ้าสุ่มได้รหัสที่มีร้านใช้แล้วจะสุ่มใหม่
+  คอลัมน์เป็น null ได้เพื่อให้ rollback ไปรุ่นก่อนได้ ร้านที่รุ่นก่อนสร้างไว้ได้รหัสเมื่อ API รุ่นนี้ start (เมื่อ migrate ตอน start หรือตั้ง bootstrap) หรือเมื่อ platform ส่งร้านนั้นมาอีกครั้ง
+  ระหว่างนั้น หรือถ้าร้านไม่อยู่ในตาราง `Tenants` ให้ใช้ tenant id
+- **เมื่อ rollback ไปรุ่นก่อนมีรหัสร้าน:** รุ่นนั้นรับเฉพาะ tenant id ตอน login รหัสร้านที่เครื่องจำไว้จึงใช้ login ไม่ได้
+  ผู้ใช้ต้องพิมพ์ tenant id แทน (ค่า `BOOTSTRAP_TENANT_ID` หรือ tenant id ที่ platform บันทึกไว้) session ที่เปิดอยู่ใช้งานและ refresh ได้ต่อ
+  และรหัสร้านเดิมกลับมาใช้ได้เมื่อ deploy รุ่นนี้อีกครั้ง
+
 ### การป้องกันการเดารหัสผ่าน ✅
 
 - **ล็อกบัญชีชั่วคราว:** ใส่รหัสผ่านผิด 5 ครั้งติดกัน บัญชีนั้น (ร้าน + อีเมล) ถูกล็อก 15 นาที ระหว่างนั้น
-  `/login` ตอบ `429` พร้อม `Retry-After` แม้รหัสผ่านจะถูก การ login สำเร็จล้างตัวนับ
+  `/login` ตอบ `429` พร้อม `Retry-After` แม้รหัสผ่านจะถูก การ login สำเร็จหรือการกู้บัญชีสำเร็จล้างตัวนับ
+  ร้านนับจาก tenant id ที่ค้นได้ การสลับระหว่างรหัสร้านกับ tenant id จึงไม่เพิ่มจำนวนครั้งที่ลองได้ รหัสร้านที่ไม่มีอยู่ก็ถูกล็อกแบบเดียวกัน
+- **ไม่บอกว่าอะไรมีอยู่จริง:** ร้าน อีเมล หรือรหัสผ่านที่ผิดได้คำตอบเดียวกัน และ server ทำงานเท่ากันทุกกรณี (ค้นผู้ใช้และตรวจรหัสผ่านหนึ่งครั้งเสมอ)
+  เวลาที่ใช้ตอบจึงไม่บอกว่ารหัสร้าน ร้าน หรืออีเมลใดมีอยู่
 - **จำกัดความถี่ต่อ IP:** `/login`, `/refresh` และ `/change-password` รับได้ 60 ครั้งต่อนาทีต่อ IP เกินแล้วตอบ `429`
 - ค่าทั้งหมดตั้งได้ที่ section `LoginProtection` (`MaxFailedAttempts`, `LockoutMinutes`, `RequestsPerMinutePerIp`)
+- `/api/auth/owner-recovery/*` มีตัวนับของตัวเอง ดูหัวข้อ "กู้บัญชีเจ้าของร้าน"
 - ตัวนับอยู่ใน memory ของ API: หายเมื่อ restart และไม่แชร์ข้าม instance (ปัจจุบันรัน instance เดียว)
 - หลัง reverse proxy API อ่าน IP จริงจาก `X-Forwarded-For` เฉพาะที่มาจากเครือข่ายที่ไว้ใจ
   (`ForwardedHeaders:TrustedNetworks`, `ForwardedHeaders:ForwardLimit`) ถ้าตั้งจำนวน proxy ผิด ทุกคนจะถูกนับเป็น IP เดียวกัน
@@ -124,6 +146,42 @@ Role ที่ใช้: `Admin`, `Owner`, `Cashier`, `Viewer`
 
 - รหัสผ่านปัจจุบันผิดได้ `400` พร้อม `errors.CurrentPassword` (ไม่ใช่ `401` เพราะ session ยังใช้ได้)
 - สำเร็จแล้วอุปกรณ์อื่นของบัญชีนี้ถูกออกจากระบบ อุปกรณ์ที่สั่งเปลี่ยนยังใช้ต่อได้
+
+### กู้บัญชีเจ้าของร้าน ✅
+
+สำหรับเจ้าของร้านที่ลืมรหัสผ่านและไม่มีผู้จัดการคนอื่นในร้าน reset ให้ได้ ผู้ใช้ขอลิงก์จาก POS เองไม่ได้ และ POS ไม่ส่งอีเมล
+ผู้ให้บริการยืนยันตัวเจ้าของร้าน แล้ว platform ขอลิงก์ผ่าน integration API (§7) และเป็นผู้ส่งลิงก์ให้เจ้าของร้าน
+
+```jsonc
+// POST /api/auth/owner-recovery/check   → 200 ไม่เปลี่ยนอะไร
+{ "token": "..." }
+{ "shopName": "...", "name": "...", "email": "...", "expiresAt": "..." }
+
+// POST /api/auth/owner-recovery/complete   → 200 ไม่ได้ login ให้ คืนค่าที่ต้องใช้ login
+{ "token": "...", "newPassword": "อย่างน้อย 8 ตัวอักษร ไม่เกิน 128" }
+{ "shopCode": "K7RM-4WXC", "email": "..." } // shopCode เป็น tenant id ถ้าร้านยังไม่มีรหัส
+```
+
+- ลิงก์คือ `<PublicUrl>/auth/recovery#token=...` token อยู่ใน fragment ซึ่งเบราว์เซอร์ไม่ส่งไปที่ server ใด จึงไม่อยู่ใน log ของ proxy
+  หน้าเว็บลบ token ออกจากแถบที่อยู่และประวัติทันทีที่เปิด แล้วส่งใน body เท่านั้น API ไม่เขียน token ลง log และตอบพร้อม `Cache-Control: no-store`
+- ฐานข้อมูลเก็บเฉพาะ SHA-256 ของ token (256 bit) ลิงก์ใช้ได้ครั้งเดียว อายุ 30 นาที ลิงก์ใหม่ของเจ้าของคนเดิมยกเลิกลิงก์เก่าที่ยังไม่ได้ใช้
+- ลิงก์ที่ใช้ไม่ได้ไม่ว่าเพราะเหตุใด (ไม่มีจริง หมดอายุ ใช้แล้ว ถูกแทนที่ หรือบัญชีไม่ใช่ Owner ที่ใช้งานอยู่แล้ว) ได้ `400` `recovery_link_invalid` เหมือนกัน
+  รหัสผ่านที่ไม่ผ่านกติกาได้ `400` พร้อม `errors` และไม่ทำให้ลิงก์ถูกใช้ไป
+- การตั้งรหัสผ่าน การใช้ token และการยกเลิก refresh token ทั้งหมดของเจ้าของคนนั้นอยู่ใน transaction เดียวภายใต้ lock ของฐานข้อมูล
+  การ login และ refresh ใช้ lock เดียวกันตอนออก session การ login ด้วยรหัสเดิมหรือ refresh ที่ค้างอยู่จึงไม่เหลือ session ไว้หลังกู้บัญชี แล้วปลดล็อกบัญชีที่ใส่รหัสผ่านผิดหลายครั้ง
+- **Access token ที่ออกไปแล้วยังใช้ได้จนหมดอายุ ไม่เกิน 15 นาที** (`Jwt:AccessTokenMinutes`) เหมือนการ reset รหัสผ่านแบบอื่น
+  การเชื่อมต่อ SignalR ที่เปิดอยู่รับแจ้งเตือนได้ต่อจนกว่าจะหลุด และเชื่อมต่อใหม่ได้เฉพาะช่วงที่ access token ยังไม่หมดอายุ (ไม่เกิน 15 นาที)
+  หลังจากนั้นเชื่อมต่อใหม่ไม่ได้ เพราะ refresh token ถูกยกเลิกแล้ว ส่วน subscription ของ Web Push ไม่ถูกลบ
+- ไม่เปลี่ยน entitlement และไม่ข้ามการระงับ: ร้านที่ถูกระงับตั้งรหัสผ่านได้ แต่ login ยังได้ `403` `subscription_inactive`
+- ทั้งสอง endpoint รวมกันรับได้ 10 ครั้งต่อนาทีต่อ IP เกินแล้วตอบ `429` ตัวนับนี้แยกจากของการ login
+- ประวัติการแก้ไขของร้านมีสองรายการ (`entityType=OwnerRecovery`, `byPlatform: true`): `Created` ตอนขอลิงก์พร้อม**เหตุผลที่ผู้ขอพิมพ์** และ `Updated` ตอนใช้ลิงก์
+  ร้านเห็นเหตุผลนี้ ส่วน `X-Platform-Actor` เก็บในฐานข้อมูลแต่ไม่แสดงให้ร้าน
+
+| ค่าใน section `OwnerRecovery` | ความหมาย |
+| --- | --- |
+| `PublicUrl` | ที่อยู่ https สาธารณะของหน้าเว็บ เช่น `https://pos.example.com` ต้องเป็น root ของโดเมน ไม่รับ http, IP, localhost, ชื่อภายใน (`.local`, `.internal` ฯลฯ), path, query หรือชื่อผู้ใช้ ไม่ตั้งหรือตั้งผิด = ขอลิงก์ไม่ได้ (`503`) ส่วนอื่นทำงานปกติ |
+| `LinkMinutes` | อายุลิงก์ ค่าเริ่มต้น 30 ค่านอกช่วง 5–1440 ถูกปรับให้อยู่ในช่วง |
+| `RequestsPerMinutePerIp` | ค่าเริ่มต้น 10 |
 
 ### จัดการผู้ใช้ของร้าน ✅
 
@@ -294,6 +352,7 @@ Frontend เปลี่ยนมาใช้ `firstName` และ `lastName` (
 | ------ | -------------------- | ------------ | ----- |
 | GET    | `/api/shop-settings` | ทุก role      | ✅    |
 | PUT    | `/api/shop-settings` | Admin, Owner | ✅    |
+| GET    | `/api/shop-settings/login-code` | Admin, Owner | ✅    |
 
 ```jsonc
 // ShopSettings: PUT แทนที่ทุก field ร้านที่ยังไม่เคยบันทึกได้ค่าเริ่มต้นด้านล่าง
@@ -310,6 +369,8 @@ Frontend เปลี่ยนมาใช้ `firstName` และ `lastName` (
   "receiptFooter": null,
 }
 ```
+
+`GET /api/shop-settings/login-code` คืน `{ "loginCode": "K7RM-4WXC" }` (`null` = ร้านยังไม่มีรหัส ให้ใช้ tenant id) อ่านอย่างเดียวและไม่อยู่ใน `ShopSettings`
 
 การเปลี่ยนค่าถูกบันทึกในประวัติการแก้ไข (`entityType=ShopSettings`) และมีผลกับบิลใหม่เท่านั้น
 
@@ -509,13 +570,19 @@ Frontend เปลี่ยนมาใช้ชื่อ field ของ backen
   "planName": "Pro",
   "status": "Active", // Trial | Active | PastDue | Suspended | Cancelled | Expired
   "validUntil": "2027-01-31T00:00:00Z", // null = ไม่มีวันสิ้นสุด
+  "blockAfter": null, // เวลาที่ร้านหยุดทำงานแม้สถานะยังอนุญาต, null = ไม่หยุดตามเวลา
   "daysUntilExpiry": 63, // ติดลบเมื่อเลยแล้ว, null เมื่อไม่มีวันสิ้นสุด
   "limits": { "max_users": 5, "max_products": -1 }, // -1 = ไม่จำกัด
   "features": ["reports_export", "audit_log"],
   "usage": { "max_users": 3, "max_products": 120 },
   "enforced": false, // PlatformIntegration:EnforceEntitlements
+  "mayWork": true, // ร้านใช้งานได้ตอนนี้หรือไม่ ตามนาฬิกาของ server และกติกาเดียวกับ login เป็น true เสมอเมื่อ enforced เป็น false
 }
 ```
+
+หน้าแพ็กเกจแสดงว่าร้านใช้งานไม่ได้เฉพาะเมื่อ `enforced` เป็น `true` และ `mayWork` เป็น `false` โดยบอกเหตุผลจากสถานะหรือ `blockAfter` ไม่ใช้นาฬิกาของเครื่องตัดสิน
+เมื่อ `enforced` เป็น `false` (ช่วงย้ายไป platform หรือ rollback) หน้านี้แสดงแพ็กเกจ สถานะ และวันที่ตามที่เก็บไว้ พร้อมบอกว่ายังไม่จำกัดร้าน และไม่แสดงคำเตือนเรื่องหมดอายุ ค้างชำระ หรือหยุดใช้งาน
+เมื่อใกล้ถึง `blockAfter` หน้านี้ถาม server ซ้ำทุกนาทีจนกว่า server จะตอบว่าร้านหยุดแล้ว
 
 ### สิ่งที่แพ็กเกจควบคุม (enforcement) ✅
 
@@ -543,14 +610,16 @@ Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อย�
 
 | Method | Path                          | คำอธิบาย                                                                                                                                                                                                 |
 | ------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/capabilities`               | `product` = `pos`, `ownerLoginField` = `email`, `ownerLoginScope` = `tenant`, limit/feature ด้านบน, `supportsImpersonation` = `false`, `supportsAnnouncements` = `true`, `supportsLegacyImport` = `true` |
+| GET    | `/capabilities`               | `product` = `pos`, `ownerLoginField` = `email`, `ownerLoginScope` = `tenant`, limit/feature ด้านบน, `supportsImpersonation` = `false`, `supportsAnnouncements` = `true`, `supportsLegacyImport` = `true`, `supportsOwnerRecovery` = `true` |
 | GET    | `/legacy/plans`               | `{ "items": [...] }` แพ็กเกจที่ POS ขายเองก่อนมี platform สำหรับการนำเข้า (ด้านล่าง) อ่านอย่างเดียว ตอบเหมือนเดิมทุกครั้ง                                                                                                |
-| GET    | `/tenants?page=&pageSize=`    | ร้านทั้งหมด (เก่าไปใหม่) พร้อม entitlement และ `legacy`                                                                                                                                                       |
+| GET    | `/tenants?page=&pageSize=`    | ร้านทั้งหมด (เก่าไปใหม่) พร้อม `loginCode`, entitlement และ `legacy`                                                                                                                                                       |
 | GET    | `/tenants/{id}`               | ร้านเดียว, `404` `tenant_not_found`                                                                                                                                                                       |
 | PUT    | `/tenants/{id}`               | สร้าง (`201`: ร้าน, ShopSettings, ผู้ใช้ Owner ใน transaction เดียว) หรือแก้เฉพาะข้อมูลร้าน (`200`) ส่งซ้ำได้ผลเท่าเดิม                                                                                                 |
 | PUT    | `/tenants/{id}/entitlement`   | เก็บเมื่อ `version` สูงกว่าที่มี และตอบ entitlement ที่ใช้อยู่เสมอ (`200`)                                                                                                                                           |
 | GET    | `/tenants/{id}/usage`         | `metrics`: `max_users` (ผู้ใช้ที่ใช้งานอยู่), `max_products` (สินค้า)                                                                                                                                             |
-| POST   | `/tenants/{id}/impersonation` | `501` `impersonation_not_supported`                                                                                                                                                                     |
+| POST   | `/tenants/{id}/impersonation` | `501` `impersonation_not_supported` ยังไม่ได้ทำ (ดู §10)                                                                                                                                                                     |
+| GET    | `/tenants/{id}/owners` | `{ "items": [{ "id", "displayName", "email" }] }` เฉพาะ Owner ที่ใช้งานอยู่, `404` `tenant_not_found` |
+| POST   | `/tenants/{id}/owner-recovery` | ขอลิงก์กู้บัญชีเจ้าของร้าน (ด้านล่าง) |
 | GET    | `/announcements`              | `{ "items": [...] }` ประกาศทั้งหมดที่ platform ส่งมาและยังไม่ถอน (รวมที่ยังไม่ถึงเวลาหรือหมดเวลาแล้ว)                                                                                                                 |
 | PUT    | `/announcements/{id}`         | เก็บเมื่อ `version` สูงกว่าที่มี (หรือยังไม่มี) และตอบประกาศที่ถืออยู่เสมอ (`200`) `id` ใน body ต้องตรงกับใน path                                                                                                          |
 | DELETE | `/announcements/{id}`         | ถอนประกาศ `204` เสมอ รวมถึง id ที่ไม่มี                                                                                                                                                                      |
@@ -559,8 +628,23 @@ Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อย�
 - `X-Platform-Key` ต้องตรงกับ SHA-256 (hex ตัวเล็ก) ตัวใดตัวหนึ่งใน `KeyHashes` ไม่เช่นนั้น `401` `invalid_platform_key` ถ้าไม่ได้ตั้ง hash เลย ทุก request ได้ `404`
 - Internal port ตอบเฉพาะ integration API และ `/health` ส่วน `/api` และ `/hubs` ได้ `404` บน port นั้น nginx ของ frontend ตอบ `404` ให้ `/internal/` เสมอ
 - การเขียนบันทึกลง audit log ของร้านพร้อม `X-Platform-Actor` (ในคำตอบของ `GET /api/audit-logs` เป็น `byPlatform: true` และ `userId` ว่าง)
-- `owner.email` ซ้ำกับผู้ใช้ของร้านอื่นได้ (อีเมลไม่ซ้ำเฉพาะในร้านเดียวกัน) จึงไม่มีกรณี `409 owner_login_taken` ผู้ใช้ login ด้วยรหัสร้าน (tenant id) + อีเมล
-  capabilities จึงตอบ `ownerLoginScope: "tenant"` เพื่อให้ platform แสดง tenant id ให้เจ้าของร้าน
+- `owner.email` ซ้ำกับผู้ใช้ของร้านอื่นได้ (อีเมลไม่ซ้ำเฉพาะในร้านเดียวกัน) จึงไม่มีกรณี `409 owner_login_taken` ผู้ใช้ login ด้วยรหัสร้าน (หรือ tenant id) + อีเมล
+  capabilities จึงตอบ `ownerLoginScope: "tenant"` เพื่อให้ platform แจ้ง `loginCode` ของร้านให้เจ้าของร้าน
+- `loginCode` อยู่ในข้อมูลร้านของ `GET /tenants`, `GET /tenants/{id}` และคำตอบของ `PUT /tenants/{id}` (`201` และ `200` มี body เหมือนกัน) เป็น `null` ได้เฉพาะร้านที่ยังไม่มีรหัส
+
+### การขอลิงก์กู้บัญชีเจ้าของร้าน ✅
+
+```jsonc
+// POST /internal/platform/v1/tenants/{id}/owner-recovery  → 201
+{ "requestId": "uuid", "ownerId": "uuid", "reason": "1–500 ตัวอักษร" }
+{ "recoveryUrl": "https://pos.example.com/auth/recovery#token=...", "expiresAt": "2026-11-30T08:30:00Z" }
+```
+
+- `ownerId` มาจาก `GET /tenants/{id}/owners` ผู้ให้บริการเป็นผู้เลือก POS ไม่เลือกให้ และอีเมลที่ใช้ส่งลิงก์ต้องเป็นอีเมลที่ POS ตอบเท่านั้น
+- `recoveryUrl` มีอยู่ในคำตอบนี้ครั้งเดียว POS ไม่เก็บและไม่แสดงซ้ำ `requestId` ที่เคยใช้แล้ว (ร้านใดก็ตาม) ได้ `409` `recovery_already_requested` เสมอ
+  ถ้าคำตอบหาย ให้ขอใหม่ด้วย `requestId` ใหม่ ซึ่งยกเลิกลิงก์เดิมด้วย ห้ามเขียน `recoveryUrl` ลง log
+- `400` `invalid_request`, `404` `tenant_not_found`, `404` `owner_not_found` (ไม่ใช่ Owner ที่ใช้งานอยู่ของร้านนี้), `503` `recovery_not_configured` (ไม่ได้ตั้ง `OwnerRecovery:PublicUrl` หรือตั้งผิด และไม่มีลิงก์ถูกสร้าง)
+- บันทึก `X-Platform-Actor` และเหตุผลลง audit log ของร้าน พฤติกรรมของลิงก์อยู่ใน §2
 
 ### การนำเข้าแพ็กเกจเดิม (legacy import) ✅
 
@@ -627,7 +711,7 @@ Frontend แสดงเป็นแถบเหนือทุกหน้า �
 
 | Query        | ความหมาย                                                                                                         |
 | ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `entityType` | `InventoryItem`, `Customer`, `Order`, `User`, `ShopSettings`, `Tenant` หรือ `TenantEntitlement` (ไม่ใส่ = ทุกประเภท) |
+| `entityType` | `InventoryItem`, `Customer`, `Order`, `User`, `ShopSettings`, `Tenant`, `TenantEntitlement` หรือ `OwnerRecovery` (ไม่ใส่ = ทุกประเภท) |
 | `entityId`   | ใช้คู่กับ `entityType` เพื่อดูประวัติของรายการเดียว                                                                        |
 | `page`       | เริ่มที่ 1 (ค่าเริ่มต้น 1)                                                                                               |
 | `pageSize`   | ค่าเริ่มต้น 20 สูงสุด 100 ค่าที่เกินช่วงถูกปรับให้อยู่ในช่วง                                                                      |
@@ -665,10 +749,11 @@ Frontend แสดงเป็นแถบเหนือทุกหน้า �
 - **ผู้ใช้:** เพิ่ม เปลี่ยนชื่อ สิทธิ์ หรือสถานะ และการเปลี่ยนรหัสผ่าน ซึ่งแสดงเป็น `"passwordHash": { "old": "***", "new": "***" }`
   ไม่มีการเก็บรหัสผ่านหรือ hash ในประวัติ
 - **จากผู้ให้บริการ:** การสร้างและแก้ข้อมูลร้าน (`Tenant`) และแพ็กเกจ (`TenantEntitlement`, ฟิลด์ `limits` และ `features` เป็น JSON ที่ได้รับมา)
+  และการขอและการใช้ลิงก์กู้บัญชีเจ้าของร้าน (`OwnerRecovery`)
   ผ่าน integration API (`byPlatform: true`)
 
 สิ่งที่ไม่ถูกบันทึก: **การขาย** เพราะบิลคือหลักฐานอยู่แล้ว (ผู้ขายถูกเก็บในคอลัมน์ `CreatedBy` ของบิล แต่ยังไม่ส่งออกทาง API)
-สต็อกและแต้มที่เปลี่ยนเพราะการขายหรือการยกเลิกบิลจึงไม่ปรากฏซ้ำ และการแก้ไขที่ไม่มีผู้ใช้ login (เช่นบัญชีแรกจาก bootstrap) ก็ไม่ถูกบันทึก
+สต็อกและแต้มที่เปลี่ยนเพราะการขายหรือการยกเลิกบิลจึงไม่ปรากฏซ้ำ และการแก้ไขที่ไม่มีผู้ใช้ login (เช่นบัญชีแรกจาก bootstrap) ก็ไม่ถูกบันทึก ยกเว้นรายการจากผู้ให้บริการด้านบน
 ยังไม่มีการลบประวัติเก่าอัตโนมัติ
 
 ## 8. Real-time และ Push
@@ -732,6 +817,7 @@ Vite dev server และ nginx ของ frontend ตั้ง proxy ให้ 
 
 - **Login สำหรับพัฒนา**: เมื่อรันใน Development ระบบ seed ผู้ใช้ `admin@demo.test`, `owner@demo.test`,
   `cashier@demo.test` และ `viewer@demo.test` ใน tenant `11111111-1111-1111-1111-111111111111`
+  (รหัสร้าน `DEMO-SHOP` ในฐานข้อมูลที่ seed ใหม่ ฐานข้อมูลเดิมได้รหัสสุ่มจาก migration)
   รหัสผ่านอยู่ที่ `Seed:DemoPassword` ใน `backend/SenicPosSaaS.API/appsettings.Development.json`
 - **Refresh token** อยู่ใน cookie `senic_refresh` (`HttpOnly; Secure; SameSite=Strict; Path=/api/auth`)
   ใช้ได้ครั้งเดียว ทุกครั้งที่ refresh จะออก token ใหม่และยกเลิกตัวเดิม
@@ -739,7 +825,7 @@ Vite dev server และ nginx ของ frontend ตั้ง proxy ให้ 
   ทั้งสองวันนับรวมในช่วง และ `salesByDay` ของ Dashboard จัดกลุ่มตามเวลาเดียวกัน
 - **การขายถือว่าชำระแล้ว**: `POST /api/orders` สร้าง order สถานะ `Completed` ทันที Dashboard นับเฉพาะสถานะนี้
 - **ลบลูกค้า** เป็นการปิดการใช้งาน (soft delete) order เดิมของลูกค้ายังอยู่ครบ
-- **`PUT`** ทั้งของ inventory และ customers ข้าม field ที่ส่งเป็น `null` จึงยังล้างค่า field ให้ว่างไม่ได้
+- **`PUT`** ทั้งของ inventory และ customers ข้าม field ที่ส่งเป็น `null` ของ customers ล้าง `email`, `phone` และ `address` ได้ด้วยการส่ง `""` (ดู §4)
 - **การทำงานพร้อมกัน**: สต็อกและแต้มสะสมมีการตรวจเวอร์ชันของแถว ถ้าสองคำขอแก้พร้อมกัน ระบบอ่านข้อมูลใหม่แล้วลองอีกครั้ง จึงขายเกินสต็อกหรือแลกแต้มเกินยอดไม่ได้ การแก้ไขสินค้าที่ชนกับการขายคืน `409` ให้โหลดข้อมูลใหม่
 - **ฐานข้อมูล**: รองรับ PostgreSQL เท่านั้น
 - **`Jwt:Key`** ต้องตั้งเองนอก Development (เช่น environment variable `Jwt__Key`) ไม่เช่นนั้น API จะไม่ start
@@ -748,9 +834,15 @@ Vite dev server และ nginx ของ frontend ตั้ง proxy ให้ 
 
 ## 10. เรื่องที่ยังเปิดอยู่
 
-1. **สูตรภาษี** ยังเป็นของเดิม: ภาษี = ยอดรวมสินค้า × 7% (ปัดเป็น 2 ตำแหน่ง) แล้วค่อยหักส่วนลดท้ายบิล
-   ต้องยืนยันว่าควรคิดภาษีหลังหักส่วนลดหรือไม่ และราคาสินค้ารวม VAT แล้วหรือยัง
-2. ~~Endpoint ข้าม tenant ของ Subscriptions~~ ถูกลบแล้ว แทนด้วย integration API (§7)
-3. **การจัดการผู้ใช้** ยังไม่มี endpoint สำหรับสร้างหรือแก้ไขผู้ใช้และเปลี่ยนรหัสผ่าน
-4. **Pagination** ทุก list คืน array ทั้งหมด ควรแบ่งหน้าที่ server เมื่อข้อมูลมีหลักพันรายการ
-5. **Receipt PDF** (`GET /api/orders/{id}/receipt`) ยังไม่ได้ทำ
+ตรวจกับโค้ดเมื่อ 30 พฤศจิกายน 2026
+
+1. **การเข้าใช้ร้านเพื่อช่วยเหลือ (impersonation) ยังไม่ได้ทำ** เลื่อนออกไปเพราะต้องให้เจ้าของโครงการตัดสินใจก่อน: จะทำหรือไม่, ให้ดูอย่างเดียว (ข้อเสนอ) หรือแก้บางอย่างได้,
+   เปิดร้านที่ถูกระงับได้หรือไม่, session นานเท่าไร, ใครใช้ได้ และต้องขอความยินยอมจากร้านหรือไม่
+   ระหว่างนี้ `supportsImpersonation` เป็น `false` และ endpoint ตอบ `501` เจ้าหน้าที่ห้ามขอรหัสผ่านของร้าน และห้ามใช้การกู้บัญชีเจ้าของร้าน (§2) แทน
+2. **Receipt PDF** (`GET /api/orders/{id}/receipt`) ยังไม่ได้ทำ ใบเสร็จพิมพ์จากเบราว์เซอร์ (§5)
+3. **รายการที่ยังไม่แบ่งหน้า:** `/api/users`, `/api/inventory/low-stock` และ `/api/customers/{id}/loyalty` คืนทุกรายการ
+   ส่วน inventory, customers และ orders แบ่งหน้าแล้วเมื่อส่ง `page` และยังคืน array ทั้งหมดเมื่อไม่ส่ง เพื่อแอปรุ่นเก่า (§1)
+4. **ตัวนับของการล็อกบัญชีและการจำกัดความถี่** อยู่ใน memory ของ API instance เดียว (§2)
+
+ปิดแล้วจากรายการเดิม: สูตรภาษี (คิดหลังหักส่วนลด ตามการตั้งค่า VAT ของร้าน §5), การจัดการผู้ใช้และการเปลี่ยนรหัสผ่าน (§2)
+และ endpoint ข้าม tenant ของ Subscriptions (ถูกลบแล้ว แทนด้วย integration API §7)

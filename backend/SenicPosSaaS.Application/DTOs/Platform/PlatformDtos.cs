@@ -16,12 +16,14 @@ public class CapabilitiesDto
     public List<KeyLabelDto> LimitKeys { get; set; } = [];
     public List<KeyLabelDto> FeatureKeys { get; set; } = [];
     public bool SupportsImpersonation { get; set; }
-    /// <summary>"global" or "tenant": whether signing in also needs the tenant id.</summary>
+    /// <summary>"global" or "tenant": whether signing in also needs the tenant (its loginCode or its id).</summary>
     public string OwnerLoginScope { get; set; } = string.Empty;
     /// <summary>True: /announcements is implemented.</summary>
     public bool SupportsAnnouncements { get; set; }
     /// <summary>True: /legacy/plans is implemented and tenants carry their <c>legacy</c> block.</summary>
     public bool SupportsLegacyImport { get; set; }
+    /// <summary>True: /tenants/{id}/owners and /tenants/{id}/owner-recovery are implemented.</summary>
+    public bool SupportsOwnerRecovery { get; set; }
 }
 
 public class TenantOwnerDto
@@ -92,6 +94,8 @@ public class EntitlementDto
 public class TenantStateDto
 {
     public Guid TenantId { get; set; }
+    /// <summary>What users type to say which shop they are signing in to. The tenant id works too.</summary>
+    public string? LoginCode { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? TaxId { get; set; }
     public string? Email { get; set; }

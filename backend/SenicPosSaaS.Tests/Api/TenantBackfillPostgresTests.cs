@@ -11,6 +11,7 @@ using SenicPosSaaS.Application.DTOs.Platform;
 using SenicPosSaaS.Application.DTOs.Subscription;
 using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Application.Services;
+using SenicPosSaaS.Domain.Common;
 using SenicPosSaaS.Domain.Entities;
 using SenicPosSaaS.Domain.Enums;
 using SenicPosSaaS.Infrastructure.Data;
@@ -183,7 +184,9 @@ public class TenantBackfillPostgresTests : IAsyncLifetime
         await using (var before = NewContext())
         {
             await before.GetService<IMigrator>().MigrateAsync(LastBefore);
-            Tenant TenantOf(Guid id, string? createdBy = null) => new() { Id = id, Name = "Shop", CreatedAt = created, CreatedBy = createdBy };
+            // In SQL: the model already has columns that this older database does not.
+            Task AddTenantAsync(Guid id, string? createdBy = null) => before.Database.ExecuteSqlAsync(
+                $"""INSERT INTO "Tenants" ("Id", "Name", "CreatedAt", "CreatedBy") VALUES ({id}, 'Shop', {created}, {createdBy})""");
             User OwnerOf(Guid tenant) => new()
             {
                 Id = Guid.NewGuid(), TenantId = tenant, Email = $"owner-{tenant:N}@shop.test", Name = "Owner", PasswordHash = "x", Role = UserRole.Owner, CreatedAt = created
@@ -193,7 +196,11 @@ public class TenantBackfillPostgresTests : IAsyncLifetime
                 Id = Guid.NewGuid(), TenantId = tenant, Version = version, Status = status, PlanCode = "pro", PlanName = "Pro", ValidUntil = endDate,
                 Features = """["audit_log"]""", IssuedAt = created, ReceivedAt = created, CreatedAt = created
             };
-            before.Tenants.AddRange(TenantOf(bootstrapped), TenantOf(registered, "admin@platform.test"), TenantOf(nobody), TenantOf(oldDefault), TenantOf(pushed, "admin@platform.test"));
+            await AddTenantAsync(bootstrapped);
+            await AddTenantAsync(registered, "admin@platform.test");
+            await AddTenantAsync(nobody);
+            await AddTenantAsync(oldDefault);
+            await AddTenantAsync(pushed, "admin@platform.test");
             before.Users.AddRange(OwnerOf(bootstrapped), OwnerOf(registered), OwnerOf(oldDefault), OwnerOf(pushed));
             before.Subscriptions.Add(new Subscription
             {
@@ -227,6 +234,51 @@ public class TenantBackfillPostgresTests : IAsyncLifetime
             entitlements.Keys.Should().BeEquivalentTo(new[] { oldDefault, pushed });
             entitlements[oldDefault].Status.Should().Be(EntitlementStatus.Cancelled);
             entitlements[pushed].Status.Should().Be(EntitlementStatus.Suspended);
+        }
+    }
+
+    [Fact]
+    public async Task EveryTenantAlreadyHere_GetsItsOwnShopCode_NothingElseChanges_AndTheOldVersionStillWorks()
+    {
+        const string LastBefore = "KeepPrePlatformShopsWorking";
+        var created = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var ids = Enumerable.Range(0, 1500).Select(_ => Guid.NewGuid()).ToArray();
+        const string Everything = """SELECT string_agg((to_jsonb(t) - 'LoginCode')::text, ',' ORDER BY t."Id") AS "Value" FROM "Tenants" t""";
+        string before;
+
+        await using (var db = NewContext())
+        {
+            await db.GetService<IMigrator>().MigrateAsync(LastBefore);
+            await db.Database.ExecuteSqlAsync(
+                $"""INSERT INTO "Tenants" ("Id", "Name", "Email", "CreatedAt", "CreatedBy") SELECT id, 'ร้าน ' || id, 'a@b.test', {created}, 'admin' FROM unnest({ids}) AS id""");
+            before = await db.Database.SqlQueryRaw<string>(Everything).SingleAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            await db.Database.MigrateAsync();
+
+            var codes = await db.Tenants.Select(t => t.LoginCode).ToListAsync();
+            codes.Should().HaveCount(ids.Length).And.NotContainNulls().And.OnlyHaveUniqueItems();
+            codes.Should().OnlyContain(code => code!.Length == LoginCode.Length && code.All(character => LoginCode.Alphabet.Contains(character)));
+            for (var position = 0; position < LoginCode.Length; position++)
+                codes.Select(code => code![position]).Distinct().Should().HaveCount(LoginCode.Alphabet.Length, "every character is drawn in every position");
+            (await db.Database.SqlQueryRaw<string>(Everything).SingleAsync()).Should().Be(before);
+            (await db.OwnerRecoveries.AnyAsync()).Should().BeFalse();
+
+            // What an older version of the API writes, if it has to be put back on this database.
+            foreach (var id in new[] { Guid.NewGuid(), Guid.NewGuid() })
+                await db.Database.ExecuteSqlAsync($"""INSERT INTO "Tenants" ("Id", "Name", "CreatedAt") VALUES ({id}, 'Older version', {created})""");
+            // This version gives those a code when it starts again.
+            (await DbInitializer.AssignMissingLoginCodesAsync(db)).Should().Be(2);
+            (await db.Tenants.Select(t => t.LoginCode).ToListAsync()).Should().NotContainNulls().And.OnlyHaveUniqueItems();
+        }
+
+        await using (var db = NewContext())
+        {
+            await db.GetService<IMigrator>().MigrateAsync(LastBefore);
+            await db.Database.MigrateAsync();
+            (await db.Tenants.CountAsync(t => t.LoginCode != null)).Should().Be(ids.Length + 2, "it can be undone and applied again");
         }
     }
 }

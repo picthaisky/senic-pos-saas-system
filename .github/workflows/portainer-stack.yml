@@ -47,6 +47,7 @@ jobs:
           IMAGE_TAG: ${{ inputs.image_tag }}
           WEB_PORT: ${{ vars.WEB_PORT }}
           BUSINESS_TIMEZONE: ${{ vars.BUSINESS_TIMEZONE }}
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           JWT_KEY: ${{ secrets.JWT_KEY }}
           BOOTSTRAP_TENANT_ID: ${{ vars.BOOTSTRAP_TENANT_ID }}

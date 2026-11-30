@@ -6,6 +6,8 @@ using System.Text.Json;
 using FluentAssertions;
 using SenicPosSaaS.Application.DTOs.Auth;
 using SenicPosSaaS.Application.DTOs.Subscription;
+using SenicPosSaaS.Application.Services;
+using SenicPosSaaS.Domain.Entities;
 using SenicPosSaaS.Domain.Enums;
 using static SenicPosSaaS.Tests.Api.PlatformCalls;
 
@@ -184,6 +186,28 @@ public class EnforcementOffTests : EntitlementTestsBase, IClassFixture<ApiFactor
     }
 
     [Theory]
+    [InlineData("Trial")]
+    [InlineData("Active")]
+    [InlineData("PastDue")]
+    [InlineData("Suspended")]
+    [InlineData("Cancelled")]
+    [InlineData("Expired")]
+    public async Task TheShop_IsToldItMayWork_WhateverItsPlanSays(string status)
+    {
+        var platform = await Factory.PlatformAsync();
+        var tenant = await platform.CreateTenantAsync();
+        var blockAfter = DateTime.UtcNow.AddDays(-1);
+        await platform.PutEntitlementAsync(tenant.Id, Entitlement(1, status, validUntil: DateTime.UtcNow.AddDays(-8), blockAfter: blockAfter));
+
+        var current = await (await OwnerAsync(tenant)).GetFromJsonAsync<CurrentSubscriptionDto>("/api/subscriptions/current", ApiFactory.Json);
+
+        current!.Enforced.Should().BeFalse();
+        current.MayWork.Should().BeTrue("nothing is blocked while plans are not enforced");
+        current.Status.ToString().Should().Be(status, "the stored plan is shown as it is");
+        current.BlockAfter.Should().BeCloseTo(blockAfter, TimeSpan.FromSeconds(1));
+    }
+
+    [Theory]
     [InlineData("Admin")]
     [InlineData("Owner")]
     public async Task TheOldSubscriptionEndpoints_AreGone(string role)
@@ -219,6 +243,47 @@ public abstract class EnforcementOnTestsBase : EntitlementTestsBase
 {
     protected EnforcementOnTestsBase(ApiFactory factory) : base(factory)
     {
+    }
+
+    [Theory]
+    [InlineData("Trial", null, true)]
+    [InlineData("Active", null, true)]
+    [InlineData("PastDue", null, true)]
+    [InlineData("Suspended", null, false)]
+    [InlineData("Cancelled", null, false)]
+    [InlineData("Expired", null, false)]
+    [InlineData("PastDue", 5, true)]
+    [InlineData("PastDue", -5, false)]
+    [InlineData("Active", -5, false)]
+    public async Task TheShop_IsToldWhetherItMayWork_AsSignInDecides(string status, int? blockInMinutes, bool mayWork)
+    {
+        var platform = await Factory.PlatformAsync();
+        var tenant = await platform.CreateTenantAsync();
+        // Signed in while the shop worked: a blocked one can still ask, until its token expires.
+        await platform.PutEntitlementAsync(tenant.Id, Entitlement(1));
+        var owner = await OwnerAsync(tenant);
+        var blockAfter = blockInMinutes is { } minutes ? DateTime.UtcNow.AddMinutes(minutes) : (DateTime?)null;
+        await platform.PutEntitlementAsync(tenant.Id, Entitlement(2, status, blockAfter: blockAfter));
+
+        var current = await owner.GetFromJsonAsync<CurrentSubscriptionDto>("/api/subscriptions/current", ApiFactory.Json);
+
+        current!.Enforced.Should().BeTrue();
+        current.MayWork.Should().Be(mayWork);
+        (current.BlockAfter == null).Should().Be(blockAfter == null);
+        (await LoginAsync(await Factory.AnonymousAsync(), tenant)).StatusCode.Should().Be(mayWork ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public void AllowsWork_EndsExactlyAtBlockAfter()
+    {
+        var blockAfter = new DateTime(2027, 1, 31, 17, 0, 0, DateTimeKind.Utc);
+        var entitlement = new TenantEntitlement { Status = EntitlementStatus.PastDue, BlockAfter = blockAfter };
+
+        EntitlementService.AllowsWork(entitlement, blockAfter.AddTicks(-1)).Should().BeTrue();
+        EntitlementService.AllowsWork(entitlement, blockAfter).Should().BeFalse();
+        EntitlementService.AllowsWork(entitlement, blockAfter.AddTicks(1)).Should().BeFalse();
+        entitlement.BlockAfter = null;
+        EntitlementService.AllowsWork(entitlement, DateTime.MaxValue).Should().BeTrue("no date: never stopped by one");
     }
 
     [Fact]

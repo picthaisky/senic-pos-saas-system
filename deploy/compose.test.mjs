@@ -15,11 +15,14 @@ const composeFile = fileURLToPath(new URL('./docker-compose.yml', import.meta.ur
 /** The documented subnet of the shared network: docker network create --subnet 172.30.0.0/24 senic-internal */
 const SENIC_INTERNAL = '172.30.0.0/24'
 
+/** Variables added to a stack that is already running: it must start without them. */
+const OPTIONAL = ['PUBLIC_URL', 'OWNER_RECOVERY_LINK_MINUTES', 'LOG_DRIVER', 'LOG_MAX_SIZE', 'LOG_MAX_FILE']
+
 /** The stack as Compose resolves it, with placeholders for the required secrets. */
 function resolve(extraEnv = {}) {
   const env = { ...process.env, POSTGRES_PASSWORD: 'placeholder', JWT_KEY: 'placeholder' }
   // Start from the file's defaults, whatever the shell running the test has set.
-  for (const name of ['STACK_SUBNET', 'TRUSTED_PROXY_NETWORK', 'PLATFORM_ALLOWED_NETWORK']) delete env[name]
+  for (const name of ['STACK_SUBNET', 'TRUSTED_PROXY_NETWORK', 'PLATFORM_ALLOWED_NETWORK', ...OPTIONAL]) delete env[name]
   const json = execFileSync(
     'docker',
     ['compose', '-p', 'compose-test', '-f', composeFile, 'config', '--format', 'json'],
@@ -77,6 +80,30 @@ test('STACK_SUBNET moves the network and the trust together; TRUSTED_PROXY_NETWO
 
   assert.deepEqual(stackSubnets(stack), ['10.77.0.0/24'])
   assert.deepEqual(trustedNetworks(stack), ['10.77.0.0/24', '192.168.1.10/32'])
+})
+
+test('the log of every container is limited, and the limits can be changed', () => {
+  for (const [env, expected] of [
+    [{}, { driver: 'json-file', options: { 'max-size': '10m', 'max-file': '5' } }],
+    [
+      { LOG_DRIVER: 'local', LOG_MAX_SIZE: '20m', LOG_MAX_FILE: '3' },
+      { driver: 'local', options: { 'max-size': '20m', 'max-file': '3' } },
+    ],
+  ]) {
+    const services = Object.entries(resolve(env).services)
+    assert.equal(services.length, 6)
+    for (const [name, service] of services) assert.deepEqual(service.logging, expected, name)
+  }
+})
+
+test('recovery links are off until the public address is set', () => {
+  const off = resolve().services.api.environment
+  assert.equal(off.OwnerRecovery__PublicUrl, '')
+  assert.equal(off.OwnerRecovery__LinkMinutes, '30')
+
+  const on = resolve({ PUBLIC_URL: 'https://pos.example.com', OWNER_RECOVERY_LINK_MINUTES: '15' }).services.api.environment
+  assert.equal(on.OwnerRecovery__PublicUrl, 'https://pos.example.com')
+  assert.equal(on.OwnerRecovery__LinkMinutes, '15')
 })
 
 test('the platform is allowed from senic-internal only, and 8081 is never published', () => {

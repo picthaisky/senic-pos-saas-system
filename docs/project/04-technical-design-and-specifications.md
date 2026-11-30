@@ -75,7 +75,8 @@
 | Refresh token | อายุ 7 วัน (`Jwt:RefreshTokenDays`), cookie ชื่อ `senic_refresh`, `HttpOnly; Secure; SameSite=Strict; Path=/api/auth` |
 | ความคลาดเคลื่อนของนาฬิกาที่ยอมรับ | 30 วินาที |
 | บทบาท | `Admin`, `Owner`, `Cashier`, `Viewer` |
-| การ login | ต้องส่ง `tenantId`, `email`, `password`; อีเมลเทียบแบบตัวพิมพ์เล็ก; คำตอบเมื่อผิดเหมือนกันทุกกรณี |
+| การ login | ต้องส่ง `tenantId` (รหัสร้านหรือ tenant id), `email`, `password`; อีเมลเทียบแบบตัวพิมพ์เล็ก; รหัสร้านไม่สนตัวพิมพ์ ช่องว่าง และขีด; คำตอบและงานที่ server ทำเมื่อผิดเหมือนกันทุกกรณี; การล็อกนับตามร้านที่ค้นได้ |
+| กู้บัญชีเจ้าของร้าน | platform ขอลิงก์ให้; เก็บเฉพาะ hash ของ token; อายุ 30 นาที (ตั้งได้); ใช้ได้ครั้งเดียวภายใต้ lock; ยกเลิก refresh token ทั้งหมดและปลดล็อกการ login; ไม่เปลี่ยน entitlement |
 | ผู้ใช้คนแรก | สร้างจาก `Bootstrap:*` เมื่อร้านยังไม่มีผู้ใช้, รหัสผ่านอย่างน้อย 12 ตัวอักษร |
 
 สิทธิ์ต่อกลุ่ม endpoint:
@@ -86,7 +87,7 @@
 | Customers | ทุกบทบาท | สร้างและแต้ม: Admin, Owner, Cashier; แก้และลบ: Admin, Owner |
 | Orders | รายการ: Admin, Owner, Viewer; รายบิล: ทุกบทบาท | ขาย: Admin, Owner, Cashier; ยกเลิก: Admin, Owner |
 | Dashboard | Admin, Owner, Viewer | – |
-| Subscriptions | ของร้านตัวเอง: Admin, Owner | ต่ออายุ: Owner; ข้ามร้าน: Admin |
+| Subscriptions | แพ็กเกจของร้านตัวเอง: ทุกบทบาท | – (แก้ที่ platform เท่านั้น) |
 | Push | ทุกบทบาท | ทุกบทบาท |
 
 สิทธิ์เข้าหน้าจอใน frontend: Dashboard (Admin, Owner, Viewer), POS (Admin, Owner, Cashier), Inventory และ Customers (Admin, Owner)
@@ -134,7 +135,10 @@
 | OrderItems | FK ไป Orders (ลบตาม) และ InventoryItems (ห้ามลบ) | |
 | LoyaltyTransactions | index (`TenantId`, `CustomerId`) | |
 | PushSubscriptions | unique `Endpoint` | หนึ่งแถวต่อเบราว์เซอร์ |
-| Subscriptions | unique `TenantId` | |
+| Subscriptions | unique `TenantId` | ตารางเดิม อ่านเพื่อนำเข้าเท่านั้น |
+| Tenants | unique `LoginCode` (เป็น null ได้) | ทะเบียนร้าน |
+| TenantEntitlements | unique `TenantId` | แพ็กเกจปัจจุบันจาก platform |
+| OwnerRecoveries | unique `RequestId`, unique `TokenHash`, index `UserId` | เก็บ SHA-256 ของ token และไม่ลบ เพื่อไม่รับ `RequestId` ซ้ำ |
 
 - เวลาทุกค่าเก็บเป็น UTC
 - Migration อยู่ที่ `backend/SenicPosSaaS.Infrastructure/Data/Migrations` และสร้างสำหรับ PostgreSQL เท่านั้น
@@ -172,6 +176,8 @@
 | `Bootstrap:TenantId`, `OwnerEmail`, `OwnerPassword` | สร้างผู้ใช้คนแรก | ครั้งแรกของร้านใหม่ |
 | `Cors:AllowedOrigins` | Origin ของ frontend เมื่ออยู่คนละ origin | ไม่ |
 | `Business:TimeZone` | เขตเวลาของรายงาน | ไม่ |
+| `OwnerRecovery:PublicUrl`, `LinkMinutes`, `RequestsPerMinutePerIp` | ลิงก์กู้บัญชีเจ้าของร้าน | ไม่ ถ้าไม่มี `PublicUrl` ขอลิงก์ไม่ได้ |
+| `PlatformIntegration:*` | integration API และ `EnforceEntitlements` | ไม่ ถ้าไม่มี key hash integration API ปิด |
 | `Push:PublicKey`, `PrivateKey`, `Subject` | VAPID สำหรับ push | ไม่ ถ้าไม่ตั้ง push ปิด |
 | `APP_VERSION` | เวอร์ชันที่ `/health` รายงาน กำหนดตอน build image | ไม่ |
 

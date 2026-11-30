@@ -23,7 +23,7 @@
 - **Inventory Management** – เพิ่ม แก้ไข ลบ ค้นหา กรอง และแจ้งสินค้าใกล้หมด
 - **Customer Loyalty** – สะสมและแลกแต้ม พร้อมประวัติ
 - **Analytics Dashboard** – ยอดขายรายวัน, จำนวนบิล, สินค้าขายดี
-- **Subscription Management** – ดูและต่ออายุ subscription ของร้าน
+- **Subscription Management** – ดูแพ็กเกจของร้าน (แพ็กเกจกำหนดและต่ออายุที่ senic-tenants-platform)
 - **UI** – Responsive, Dark/Light theme, ภาษาไทยและอังกฤษ, ติดตั้งเป็นแอปได้ (PWA)
 
 ยังไม่ได้ทำ: แจ้งเตือนแบบ real-time (SignalR), push notification, export Excel, ใบเสร็จ PDF, การจัดการผู้ใช้

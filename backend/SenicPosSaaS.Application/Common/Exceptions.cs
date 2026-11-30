@@ -37,6 +37,12 @@ public class ForbiddenException : AppException
     public ForbiddenException(string code, string message, params (string Name, object? Value)[] parameters) : base(code, message, parameters) { }
 }
 
+/// <summary>This installation is not set up for what was asked (HTTP 503), e.g. an address is missing.</summary>
+public class UnavailableException : AppException
+{
+    public UnavailableException(string code, string message, params (string Name, object? Value)[] parameters) : base(code, message, parameters) { }
+}
+
 /// <summary>Something the request refers to does not exist for this tenant (HTTP 404).</summary>
 public class NotFoundException : AppException
 {

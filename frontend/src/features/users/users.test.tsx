@@ -160,7 +160,7 @@ describe('sign-in protection', () => {
       new AxiosError('Too Many Requests', AxiosError.ERR_BAD_REQUEST, undefined, null, response),
     )
 
-    type(t('auth.tenantId'), 't1')
+    type(t('auth.shopCode'), 't1')
     type(t('auth.email'), 'user@shop.test')
     type(t('auth.password'), 'whatever-1')
     fireEvent.click(screen.getByRole('button', { name: t('auth.submit') }))

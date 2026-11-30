@@ -9,9 +9,11 @@ export const AUDIT_ENTITY_TYPES = [
   'Order',
   'User',
   'ShopSettings',
-  // Changed by the service provider (the tenants platform): the shop's registered profile and its plan.
+  // Done by the service provider (the tenants platform): the shop's registered profile, its
+  // plan, and links for an owner to set a new password.
   'Tenant',
   'TenantEntitlement',
+  'OwnerRecovery',
 ] as const
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number]
 

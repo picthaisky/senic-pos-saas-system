@@ -69,6 +69,27 @@ describe('change history page', () => {
     expect(screen.getByText('Pro')).toBeInTheDocument()
   })
 
+  it('shows a recovery link for an owner: why it was made, and that it was used', async () => {
+    renderApp('/audit')
+    await screen.findByText('ข้าวสาร 1 กก.')
+    fireEvent.change(screen.getByLabelText(t('audit.filterType')), {
+      target: { value: 'OwnerRecovery' },
+    })
+    await vi.waitFor(() => expect(screen.queryByText('ข้าวสาร 1 กก.')).not.toBeInTheDocument())
+
+    const [used, made] = screen
+      .getAllByText('owner@shop.test')
+      .map((label) => within(label.closest('tr')!))
+    expect(made.getByText(t('audit.byPlatform'))).toBeInTheDocument()
+    expect(made.getByText(t('audit.types.OwnerRecovery'))).toBeInTheDocument()
+    expect(made.getByText(t('audit.fields.reason'))).toBeInTheDocument()
+    expect(made.getByText('เจ้าของร้านโทรมาแจ้งว่าลืมรหัสผ่าน')).toBeInTheDocument()
+    expect(made.getByText(t('audit.fields.expiresAt'))).toBeInTheDocument()
+    expect(used.getByText(t('audit.fields.usedAt'))).toBeInTheDocument()
+    const password = used.getByText(t('audit.fields.passwordHash')).closest('li')!
+    expect(password).not.toHaveTextContent('***')
+  })
+
   it('filters by the kind of record', async () => {
     renderApp('/audit')
     await screen.findByText('ข้าวสาร 1 กก.')

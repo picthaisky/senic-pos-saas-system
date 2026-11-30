@@ -12,7 +12,8 @@ GitHub Actions (.github/workflows/deploy.yml)
    1. รัน test ของ backend, frontend และไฟล์ deploy
    2. build image แล้ว push ขึ้น GHCR พร้อม tag ของ commit (sha-xxxxxxxxxxxx) และ latest
    3. สั่ง Portainer ให้ redeploy stack
-   4. รอจน /health รายงานเวอร์ชันใหม่ (ถ้าตั้ง HEALTH_URL)
+   4. รอจน /health รายงานเวอร์ชันใหม่ ถ้าไม่ใช่เวอร์ชันนี้ run จะ fail
+   (ถ้ายังไม่ได้ตั้งค่าการ deploy ข้อ 3 และ 4 ไม่ทำ และ run มี job "Nothing was deployed")
    │
    ▼
 Portainer ดึง deploy/docker-compose.yml จาก Git repo นี้ แล้วรัน 3 container
@@ -25,7 +26,7 @@ Stack เป็นแบบ **Git-based**: Portainer อ่านไฟล์ co
 | --------------------------------------- | ------------------------------------------------------- |
 | `deploy/docker-compose.yml`             | Stack ของ production                                    |
 | `deploy/stack.env.example`              | รายการตัวแปรของ stack พร้อมคำอธิบาย                        |
-| `deploy/portainer.mjs`                  | Script สั่ง Portainer: `create`, `deploy`, `wait-healthy` |
+| `deploy/portainer.mjs`                  | Script สั่ง Portainer: `create`, `preflight`, `deploy`, `wait-healthy` |
 | `deploy/smoke-test.mjs`                 | ตรวจ stack ที่รันอยู่: โหมดอ่านอย่างเดียวและโหมดเต็ม             |
 | `.github/workflows/ci.yml`              | Test ทุก pull request                                    |
 | `.github/workflows/deploy.yml`          | Build image และ deploy เมื่อ push เข้า `main`              |
@@ -59,13 +60,28 @@ Image จะมีหลัง workflow Deploy รันสำเร็จคร
 | -------------------------- | --------------------------------------------------- |
 | `POSTGRES_PASSWORD`        | รหัสผ่านฐานข้อมูล (ห้ามมี `;`)                            |
 | `JWT_KEY`                  | ตัวอักษรสุ่มอย่างน้อย 32 ตัว เช่น `openssl rand -base64 48` |
-| `BOOTSTRAP_TENANT_ID`      | UUID ของร้าน ผู้ใช้ต้องกรอกค่านี้ตอน login                  |
+| `BOOTSTRAP_TENANT_ID`      | UUID ของร้าน ผู้ใช้ login ด้วยรหัสร้านสั้น ๆ หรือค่านี้ก็ได้ |
 | `BOOTSTRAP_OWNER_EMAIL`    | อีเมลของผู้ใช้คนแรก (role Owner)                        |
 | `BOOTSTRAP_OWNER_PASSWORD` | รหัสผ่านของผู้ใช้คนแรก อย่างน้อย 12 ตัวอักษร                 |
 
-ระบบยังไม่มีหน้าจัดการผู้ใช้ ตัวแปร `BOOTSTRAP_*` จึงเป็นทางเดียวที่จะมีผู้ใช้คนแรก
+ผู้ใช้คนแรกของการติดตั้งใหม่มาจากตัวแปร `BOOTSTRAP_*` (หรือจาก platform เมื่อสร้างร้าน) ผู้ใช้คนต่อไปเพิ่มที่เมนู "ผู้ใช้งาน"
+ตอนสร้าง API เขียน**รหัสร้าน** (เช่น `K7RM-4WXC`) ลง log ของ container `api` เจ้าของร้านดูรหัสนี้ได้ที่หน้า "ตั้งค่าร้าน" ด้วย
 API สร้างผู้ใช้นี้ครั้งเดียวตอน start ถ้าร้านนั้นยังไม่มีผู้ใช้เลย การ start ครั้งต่อไปจะไม่แตะรหัสผ่านเดิม
 **หลัง login สำเร็จครั้งแรก ให้ลบ `BOOTSTRAP_OWNER_PASSWORD` ออกจาก stack**
+
+### ที่อยู่สาธารณะ สำหรับลิงก์กู้บัญชีเจ้าของร้าน (ไม่บังคับ)
+
+| ตัวแปร | ค่า |
+| --- | --- |
+| `PUBLIC_URL` | ที่อยู่ https ที่ผู้ใช้เปิดแอป เช่น `https://pos.example.com` (ไม่มี path) |
+| `OWNER_RECOVERY_LINK_MINUTES` | อายุลิงก์เป็นนาที ค่าเริ่มต้น 30 (5–1440) |
+
+ใช้สร้างลิงก์ให้เจ้าของร้านที่ลืมรหัสผ่านเท่านั้น ถ้าไม่ตั้งหรือไม่ใช่ที่อยู่ https สาธารณะ platform จะได้ `503` `recovery_not_configured`
+ส่วนอื่นทำงานปกติ หลัง redeploy ดู log ของ `api`: ต้องมี `Owner recovery: links can be made` รายละเอียดอยู่ใน [API reference](../docs/API_REFERENCE.md) §2 และ §7
+
+- ใครถือลิงก์ก็ตั้งรหัสผ่านของเจ้าของร้านได้ ผู้ให้บริการต้องยืนยันตัวเจ้าของร้านก่อน และส่งไปที่อีเมลที่ POS ตอบเท่านั้น
+  ใครอนุมัติได้ ใช้หลักฐานใด และขั้นตอนเมื่อเจ้าของใช้อีเมลนั้นไม่ได้แล้ว เป็นเรื่องที่เจ้าของโครงการต้องกำหนด
+- access token ที่ออกไปแล้วยังใช้ได้ไม่เกิน 15 นาทีหลังกู้บัญชี ร้านที่ถูกระงับยังคงถูกระงับ
 
 ### เชื่อมกับ senic-tenants-platform (ไม่บังคับ)
 
@@ -114,6 +130,7 @@ port นี้ไม่ publish ออก host และ nginx ตอบ `404` �
    | Variable | `BOOTSTRAP_OWNER_EMAIL`    |                                                           |
    | Variable | `PORTAINER_STACK_NAME`     | ไม่ใส่ก็ได้ ค่าเริ่มต้นคือ `senicpos`                              |
    | Variable | `WEB_PORT`                 | ไม่ใส่ก็ได้ ค่าเริ่มต้นคือ `8080`                                  |
+   | Variable | `PUBLIC_URL`               | ไม่ใส่ก็ได้ ที่อยู่ https สาธารณะของแอป |
 
 3. ไปที่ **Actions → Create Portainer stack → Run workflow**
 
@@ -121,7 +138,16 @@ Workflow นี้ไม่แก้ stack ที่มีอยู่แล้�
 
 ## ขั้นที่ 4: ตั้งค่าการ deploy อัตโนมัติ
 
-ถ้ายังไม่ได้ตั้ง secret ของ Portainer เลย workflow `Deploy` จะ build และ push image ตามปกติ แล้วจบด้วยคำเตือน "Not deployed" โดยไม่ล้ม run ที่เป็นสีแดงบน `main` จึงหมายถึงมีบางอย่างเสียจริงเสมอ
+**ถ้ายังไม่ได้ตั้งค่า** (ไม่มีทั้ง `PORTAINER_API_KEY` และ `PORTAINER_WEBHOOK_URL`) workflow `Deploy` build และ push image ตามปกติแต่**ไม่แตะ stack ที่รันอยู่**
+run ไม่ fail แต่มีคำเตือนและ job ชื่อ **"Nothing was deployed"** run สีเขียวแบบนี้พิสูจน์แค่ว่า image ถูกสร้าง ไม่ได้บอกว่า production รันเวอร์ชันใด
+(หน้า Deployments ของ GitHub อาจแสดงว่า deploy ไป `production` แล้ว เพราะ job ใช้ environment นั้น ให้ดูจาก job และ `/health` แทน)
+
+**ถ้าตั้งค่าแล้ว** run เป็นสีเขียวได้เมื่อ deploy สำเร็จและ `/health` รายงาน tag ของ commit นั้นเท่านั้น ความผิดพลาดหรือเวอร์ชันที่ยืนยันไม่ได้ทำให้ run fail
+ต้องตั้ง Variable `HEALTH_URL` (เช่น `https://pos.example.com/health`) ด้วย ถ้าไม่ตั้ง workflow จะ **fail ก่อน redeploy** เพราะจะยืนยันผลไม่ได้
+`/health` รายงานเวอร์ชันของ API เท่านั้น workflow ยังยืนยันเวอร์ชันของ `web` ไม่ได้
+
+ก่อนเปิดใช้ ให้เจ้าของระบบบันทึก `version` จาก `/health` ของ production, digest ของ image และวิธีที่ stack อัปเดตอยู่จริง
+แล้วเลือกวิธีเดียว ถ้าใช้ GitHub ให้ปิด GitOps polling ใน Portainer และสร้าง network `senic-internal` ให้เสร็จก่อน redeploy ครั้งแรก
 
 ใน environment `production` ของ GitHub เลือกแบบใดแบบหนึ่ง
 
@@ -135,8 +161,7 @@ Workflow นี้ไม่แก้ stack ที่มีอยู่แล้�
 URL นี้คือกุญแจ ใครมีก็สั่ง redeploy ได้ เอกสารของ Portainer บางหน้าระบุว่า stack webhook เป็นของ Business Edition
 ถ้าใช้ Community Edition ให้ลองก่อนว่าใช้ได้ หรือใช้แบบ API
 
-ตั้ง Variable `HEALTH_URL` (เช่น `https://pos.example.com/health`) เพื่อให้ workflow รอจนเวอร์ชันใหม่ทำงานจริง
-ถ้าไม่ตั้ง workflow จะจบทันทีที่ Portainer รับคำสั่ง โดยไม่รู้ว่า deploy สำเร็จหรือไม่
+แบบ Webhook ใช้ image `latest` ถ้า stack ตรึง `IMAGE_TAG` เป็นค่าอื่นไว้ เวอร์ชันจะไม่ตรงและ run จะ fail
 
 ถ้าต้องการให้มีคนอนุมัติก่อน deploy ให้เพิ่ม **Required reviewers** ใน environment `production`
 
@@ -161,6 +186,12 @@ URL นี้คือกุญแจ ใครมีก็สั่ง redeploy
 - **Rollback**: ดูหัวข้อ "Rollback" ด้านล่าง
 - **สำรองและกู้คืนฐานข้อมูล**: ดูหัวข้อ "สำรองและกู้คืนฐานข้อมูล" ด้านล่าง
 - **Log ของ API**: ดูใน Portainer ที่ container `api` ไฟล์ log เก็บใน volume `api-logs`
+- **ขนาด log ของ container**: ทุก container เก็บ log ไม่เกิน 5 ไฟล์ ไฟล์ละ 10 MB (`LOG_MAX_FILE`, `LOG_MAX_SIZE`)
+  - **ก่อน deploy ครั้งแรกที่มีค่านี้** ตรวจบน server ด้วย `docker info --format '{{.LoggingDriver}}'`: ได้ `json-file` ไม่ต้องทำอะไร, ได้ `local` ให้ตั้ง `LOG_DRIVER=local`
+    ได้ค่าอื่น (เช่น `journald`, `syslog`) แปลว่า server ส่ง log ไปที่อื่น: ค่าเริ่มต้นจะเปลี่ยน stack นี้กลับมาใช้ `json-file` และ container จะไม่ start ถ้าตั้ง driver นั้นใน `LOG_DRIVER`
+    เพราะตัวเลือกขนาดใช้กับ driver นั้นไม่ได้ ให้เอา `logging: *logging` ออกจากทุก service แล้วจำกัดขนาดที่ปลายทางแทน
+  - มีผลเมื่อ container ถูกสร้างใหม่ ตรวจหลัง deploy ด้วย `docker inspect -f '{{json .HostConfig.LogConfig}}' <container>`
+  - ค่านี้**ไม่จำกัด**ไฟล์ log ใน volume `api-logs` ซึ่งขึ้นไฟล์ใหม่ทุกวัน ระยะเวลาเก็บไฟล์เหล่านี้และผู้รับแจ้งเตือนเมื่อดิสก์ใกล้เต็มยังต้องให้เจ้าของระบบกำหนด
 
 ## ตรวจ production หลัง deploy
 
@@ -286,6 +317,10 @@ docker compose -p senicpos run --rm --entrypoint sh -v senicpos_db-backups:/rest
 ถ้ารุ่นใหม่ทำข้อมูลเสีย ให้กู้คืนจากไฟล์ `predeploy-*` ของการ deploy ครั้งนั้นตามหัวข้อ "กู้คืน"
 โดยยอมเสียข้อมูลที่เกิดหลังจากนั้น (บิลที่ขายระหว่างนั้นต้องบันทึกใหม่)
 
+**Rollback ไปรุ่นก่อนมีรหัสร้าน:** รุ่นนั้นรับเฉพาะ tenant id ตอน login รหัสร้านที่เครื่องจำไว้จึงใช้ login ไม่ได้
+ให้แจ้งผู้ใช้พิมพ์ tenant id แทน (ค่า `BOOTSTRAP_TENANT_ID` หรือ tenant id ที่ platform บันทึกไว้) session ที่เปิดอยู่ใช้งานได้ต่อ
+และรหัสร้านเดิมกลับมาใช้ได้เมื่อ deploy รุ่นใหม่อีกครั้ง
+
 ซ้อมแล้วเมื่อ 27 พฤศจิกายน 2026 บน stack ในเครื่อง: deploy รุ่นก่อนหน้า → อัปเกรดเป็นรุ่นที่มี migration ใหม่ →
 rollback ด้วย `IMAGE_TAG` รุ่นก่อนหน้าทำงานกับฐานข้อมูลที่ migrate แล้วได้ smoke test โหมดเต็มผ่านทุกข้อที่รุ่นนั้นมี
 ยังไม่ได้ซ้อมผ่าน Portainer จริง
@@ -306,7 +341,7 @@ Migration ทุกตัวต้องทำให้ **โค้ดรุ่�
 
 - ใช้ self-hosted runner ในเครือข่ายเดียวกับ Portainer (แก้ `runs-on` ของ job `deploy`)
 - ไม่ต้องให้ GitHub เรียกเข้ามา: ใน stack เปิด **GitOps updates** เลือก Mechanism เป็น **Polling** เปิด **Re-pull image** และ **Force redeployment**
-  Portainer จะดึง image `latest` เองตามรอบเวลา วิธีนี้ job `deploy` ใน workflow จะ fail เพราะไม่มีอะไรให้เรียก ให้ลบ job นั้นออก
+  Portainer จะดึง image `latest` เองตามรอบเวลา วิธีนี้ไม่ต้องตั้ง secret ของ Portainer ใน GitHub run จะมี job "Nothing was deployed" ซึ่งหมายถึง GitHub ไม่ได้ deploy ให้ตรวจเวอร์ชันที่รันอยู่จาก `/health` เอง
 
 ## ทดสอบ stack ในเครื่อง
 

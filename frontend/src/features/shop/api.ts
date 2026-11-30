@@ -61,6 +61,18 @@ export const shopApi = {
 
 export const SHOP_SETTINGS_KEY = ['shop-settings'] as const
 
+/** What the shop's users type to sign in to it. For managers; nobody can change it. */
+export function useLoginCode() {
+  const tenantId = useAuthStore((state) => state.user?.tenantId)
+  return useQuery({
+    queryKey: ['shop-login-code', tenantId],
+    queryFn: () =>
+      // Null: the shop has no code yet, and signs in with its tenant id.
+      api.get<{ loginCode: string | null }>('/shop-settings/login-code').then((r) => r.data),
+    staleTime: Infinity,
+  })
+}
+
 /**
  * The shop's settings. While the server cannot be reached, the copy kept on this device
  * answers; a device that never saw them gets the defaults.

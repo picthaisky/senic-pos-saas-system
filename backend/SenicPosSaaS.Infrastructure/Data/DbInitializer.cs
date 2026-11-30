@@ -1,5 +1,8 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.Interfaces;
+using SenicPosSaaS.Application.Services;
 using SenicPosSaaS.Domain.Entities;
 using SenicPosSaaS.Domain.Enums;
 
@@ -7,8 +10,17 @@ namespace SenicPosSaaS.Infrastructure.Data;
 
 public static class DbInitializer
 {
-    /// <summary>The demo tenant every seeded row belongs to. Use it as the tenant id when signing in.</summary>
+    /// <summary>The demo tenant every seeded row belongs to. It can be used as the tenant id when signing in.</summary>
     public static readonly Guid DemoTenantId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    /// <summary>
+    /// The demo tenant's shop code, easy to remember (people may type DEMO-SHOP). It has letters
+    /// random codes never have, so no other shop can get it.
+    /// </summary>
+    public const string DemoLoginCode = "DEMOSHOP";
+
+    /// <summary>How often a save that met an existing unique value (a shop code, mostly) is tried.</summary>
+    private const int MaxAttempts = 3;
 
     /// <summary>
     /// Seeds demo data for local development. Demo users are only created when
@@ -26,7 +38,7 @@ public static class DbInitializer
 
         // The demo shop and its plan. Version 0, like the entitlements made from the old
         // Subscriptions table, so anything the tenants platform pushes replaces it.
-        context.Tenants.Add(new Tenant { Id = tenantId, Name = "Demo Restaurant", CreatedAt = DateTime.UtcNow });
+        context.Tenants.Add(new Tenant { Id = tenantId, Name = "Demo Restaurant", LoginCode = DemoLoginCode, CreatedAt = DateTime.UtcNow });
         context.TenantEntitlements.Add(new TenantEntitlement
         {
             Id = Guid.NewGuid(),
@@ -151,7 +163,7 @@ public static class DbInitializer
     /// settings in place can never reset a password or add a second account.
     /// Returns true when a user was created.
     /// </summary>
-    public static async Task<bool> BootstrapOwnerAsync(ApplicationDbContext context, IPasswordHasher passwordHasher, BootstrapOptions options)
+    public static async Task<bool> BootstrapOwnerAsync(ApplicationDbContext context, IPasswordHasher passwordHasher, BootstrapOptions options, ILoginCodeGenerator? loginCodes = null)
     {
         if (!options.IsConfigured)
             return false;
@@ -161,12 +173,65 @@ public static class DbInitializer
         if (options.OwnerPassword.Length < BootstrapOptions.MinimumPasswordLength)
             throw new InvalidOperationException($"Bootstrap:OwnerPassword must be at least {BootstrapOptions.MinimumPasswordLength} characters.");
 
+        return await RetryDuplicatesAsync(context, () => BootstrapOwnerOnceAsync(context, passwordHasher, options, tenantId, loginCodes ?? new LoginCodeGenerator()));
+    }
+
+    /// <summary>
+    /// Gives every tenant without a shop code one: those an older version of this API added
+    /// after the migration that gave one to all the others. Returns how many got one.
+    /// </summary>
+    public static async Task<int> AssignMissingLoginCodesAsync(ApplicationDbContext context, ILoginCodeGenerator? loginCodes = null)
+    {
+        var assigned = 0;
+        foreach (var id in await context.Tenants.Where(t => t.LoginCode == null).Select(t => t.Id).ToListAsync())
+        {
+            assigned += await RetryDuplicatesAsync(context, async () =>
+            {
+                var tenant = await context.Tenants.SingleOrDefaultAsync(t => t.Id == id && t.LoginCode == null);
+                if (tenant == null) return 0;
+                tenant.LoginCode = await NextLoginCodeAsync(context, loginCodes ?? new LoginCodeGenerator());
+                return await context.SaveChangesAsync();
+            });
+        }
+        return assigned;
+    }
+
+    private static Task<string> NextLoginCodeAsync(ApplicationDbContext context, ILoginCodeGenerator loginCodes) =>
+        LoginCodeGenerator.NextFreeAsync(loginCodes, code => context.Tenants.AnyAsync(t => t.LoginCode == code));
+
+    /// <summary>Starts again when another process saved the same unique value between the check and the save.</summary>
+    private static async Task<T> RetryDuplicatesAsync<T>(ApplicationDbContext context, Func<Task<T>> attempt)
+    {
+        for (var number = 1; ; number++)
+        {
+            try
+            {
+                return await attempt();
+            }
+            catch (DbUpdateException exception) when (number < MaxAttempts && exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                context.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    private static async Task<bool> BootstrapOwnerOnceAsync(ApplicationDbContext context, IPasswordHasher passwordHasher, BootstrapOptions options, Guid tenantId, ILoginCodeGenerator loginCodes)
+    {
         if (context.Users.Any(u => u.TenantId == tenantId))
             return false;
 
-        // Registered so the tenants platform finds the shop when it lists the tenants to import.
+        // Registered so that its users can sign in with a shop code, and so that the tenants
+        // platform finds the shop when it lists the tenants to import.
         if (!context.Tenants.Any(t => t.Id == tenantId))
-            context.Tenants.Add(new Tenant { Id = tenantId, Name = $"Tenant {tenantId.ToString()[..8]}", CreatedAt = DateTime.UtcNow });
+        {
+            context.Tenants.Add(new Tenant
+            {
+                Id = tenantId,
+                Name = $"Tenant {tenantId.ToString()[..8]}",
+                LoginCode = await NextLoginCodeAsync(context, loginCodes),
+                CreatedAt = DateTime.UtcNow
+            });
+        }
 
         context.Users.Add(new User
         {

@@ -52,8 +52,8 @@ public class PlatformApiTests : IClassFixture<ApiFactory>
         capabilities.GetProperty("product").GetString().Should().Be("pos");
         capabilities.GetProperty("contractVersion").GetString().Should().Be("1.0");
         capabilities.GetProperty("ownerLoginField").GetString().Should().Be("email");
-        // Absent, the platform would take "global" and not show the owner the tenant id, without
-        // which nobody can sign in here (an email is unique only within its tenant).
+        // Absent, the platform would take "global" and not show the owner which shop to sign in
+        // to, without which nobody can (an email is unique only within its tenant).
         capabilities.GetProperty("ownerLoginScope").GetString().Should().Be("tenant");
         capabilities.GetProperty("supportsImpersonation").GetBoolean().Should().BeFalse();
         capabilities.GetProperty("supportsAnnouncements").GetBoolean().Should().BeTrue();

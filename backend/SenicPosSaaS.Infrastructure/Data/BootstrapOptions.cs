@@ -10,7 +10,7 @@ public class BootstrapOptions
     public const string SectionName = "Bootstrap";
     public const int MinimumPasswordLength = 12;
 
-    /// <summary>The tenant (shop) the user belongs to. Users enter this id when signing in.</summary>
+    /// <summary>The tenant (shop) the user belongs to. Users sign in with its shop code (logged when it is created) or this id.</summary>
     public Guid? TenantId { get; set; }
 
     public string OwnerEmail { get; set; } = string.Empty;

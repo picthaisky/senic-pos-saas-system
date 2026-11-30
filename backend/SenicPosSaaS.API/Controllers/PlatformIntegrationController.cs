@@ -6,6 +6,7 @@ using SenicPosSaaS.API.Platform;
 using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.DTOs;
 using SenicPosSaaS.Application.DTOs.Platform;
+using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Application.Services;
 
 namespace SenicPosSaaS.API.Controllers;
@@ -25,12 +26,14 @@ public class PlatformIntegrationController : ControllerBase
 {
     private readonly IPlatformTenantService _tenants;
     private readonly IPlatformAnnouncementService _announcements;
+    private readonly IOwnerRecoveryService _recovery;
     private readonly ILogger<PlatformIntegrationController> _logger;
 
-    public PlatformIntegrationController(IPlatformTenantService tenants, IPlatformAnnouncementService announcements, ILogger<PlatformIntegrationController> logger)
+    public PlatformIntegrationController(IPlatformTenantService tenants, IPlatformAnnouncementService announcements, IOwnerRecoveryService recovery, ILogger<PlatformIntegrationController> logger)
     {
         _tenants = tenants;
         _announcements = announcements;
+        _recovery = recovery;
         _logger = logger;
     }
 
@@ -47,7 +50,8 @@ public class PlatformIntegrationController : ControllerBase
         SupportsImpersonation = false,
         OwnerLoginScope = PlatformCatalog.OwnerLoginScope,
         SupportsAnnouncements = true,
-        SupportsLegacyImport = true
+        SupportsLegacyImport = true,
+        SupportsOwnerRecovery = true
     });
 
     /// <summary>
@@ -113,6 +117,25 @@ public class PlatformIntegrationController : ControllerBase
     {
         var usage = await _tenants.GetUsageAsync(tenantId, cancellationToken);
         return usage == null ? TenantNotFound(tenantId) : Ok(usage);
+    }
+
+    /// <summary>The active owners, for staff to choose whose account to recover. Never chosen here.</summary>
+    [HttpGet("tenants/{tenantId:guid}/owners")]
+    public async Task<ActionResult<RecoverableOwnerListDto>> ListOwners(Guid tenantId, CancellationToken cancellationToken) =>
+        Ok(new RecoverableOwnerListDto { Items = await _recovery.ListOwnersAsync(tenantId, cancellationToken) });
+
+    /// <summary>
+    /// Makes a single-use link with which one owner sets a new password. Not idempotent like the
+    /// other writes: the link is in this answer only, so repeating a request id answers 409.
+    /// </summary>
+    [HttpPost("tenants/{tenantId:guid}/owner-recovery")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<OwnerRecoveryLinkDto>> CreateOwnerRecovery(Guid tenantId, [FromBody] OwnerRecoveryRequestDto dto, CancellationToken cancellationToken)
+    {
+        var link = await _recovery.CreateLinkAsync(tenantId, dto, Actor, cancellationToken);
+        // Never the link itself: it lets whoever reads it set the owner's password.
+        _logger.LogWarning("Recovery link made for owner {OwnerId} of tenant {TenantId} for {Actor}, request {RequestId}", dto.OwnerId, tenantId, Actor, dto.RequestId);
+        return StatusCode(StatusCodes.Status201Created, link);
     }
 
     /// <summary>Every announcement the platform has put here (only those: the platform's own list, for reconciliation).</summary>

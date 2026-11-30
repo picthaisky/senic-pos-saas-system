@@ -8,6 +8,7 @@ import { Button, Card, ErrorState, Input, PageHeader, PageSpinner, Select } from
 import { formatCurrency } from '@/lib/format'
 import { toast } from '@/stores/toast'
 import { type ShopSettings, useSaveShopSettings, useShopSettings } from '../api'
+import { ShopCodeCard } from '../components/ShopCodeCard'
 import { pointsDiscountOf, pointsFor, type VatMode } from '../pricing'
 
 const VAT_MODES: readonly VatMode[] = ['None', 'Inclusive', 'Exclusive']
@@ -19,6 +20,7 @@ export function ShopSettingsPage() {
   return (
     <>
       <PageHeader title={t('nav.settings')} />
+      <ShopCodeCard />
       {settings.data ? (
         // Keyed so the form starts again from what the server holds once that arrives.
         <SettingsForm key={settings.dataUpdatedAt} settings={settings.data} />

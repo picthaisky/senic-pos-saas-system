@@ -10,11 +10,22 @@
 # Before the first deploy, create the network the Senic stacks share (once per host):
 #   docker network create --subnet 172.30.0.0/24 senic-internal
 
+# Limits for every container's own log (what `docker logs` shows): by default Docker keeps
+# json-file logs without any limit, and a container that keeps restarting could fill the disk
+# that all the stacks on the host share. LOG_DRIVER: json-file or local. If the server sends
+# its logs elsewhere, these options do not fit its driver; read deploy/README.md first.
+x-logging: &logging
+  driver: ${LOG_DRIVER:-json-file}
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-5}
+
 # Shared by the two backup services below. "$$" is a literal "$" for the shell.
 # A dump is written under a temporary name, checked, and only then given its final name, so
 # a file called *.dump is always a complete, readable backup.
 x-backup: &backup
   image: postgres:16-alpine
+  logging: *logging
   depends_on:
     postgres:
       condition: service_healthy
@@ -61,6 +72,7 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: SenicPosDb
       POSTGRES_USER: postgres
@@ -115,6 +127,7 @@ services:
   backup-offsite:
     image: rclone/rclone:1.76
     restart: unless-stopped
+    logging: *logging
     volumes:
       # Read-only: this service can never damage the local dumps.
       - db-backups:/backups:ro
@@ -175,6 +188,7 @@ services:
   api:
     image: ${IMAGE_REGISTRY:-ghcr.io/picthaisky}/senic-pos-saas-system-api:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -203,6 +217,11 @@ services:
       Bootstrap__TenantId: ${BOOTSTRAP_TENANT_ID:-}
       Bootstrap__OwnerEmail: ${BOOTSTRAP_OWNER_EMAIL:-}
       Bootstrap__OwnerPassword: ${BOOTSTRAP_OWNER_PASSWORD:-}
+      # Optional: the https address people open the app at. Only used to build the links with
+      # which an owner sets a new password (asked for through the integration API below).
+      # Without it the API works as usual and refuses to make such links.
+      OwnerRecovery__PublicUrl: ${PUBLIC_URL:-}
+      OwnerRecovery__LinkMinutes: ${OWNER_RECOVERY_LINK_MINUTES:-30}
       # Optional: push notifications (all three, or none).
       Push__PublicKey: ${PUSH_PUBLIC_KEY:-}
       Push__PrivateKey: ${PUSH_PRIVATE_KEY:-}
@@ -236,6 +255,7 @@ services:
   web:
     image: ${IMAGE_REGISTRY:-ghcr.io/picthaisky}/senic-pos-saas-system-web:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     depends_on:
       api:
         condition: service_healthy

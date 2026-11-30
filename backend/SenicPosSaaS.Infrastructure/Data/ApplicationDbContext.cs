@@ -34,6 +34,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<PlatformAnnouncement> PlatformAnnouncements => Set<PlatformAnnouncement>();
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<OwnerRecovery> OwnerRecoveries => Set<OwnerRecovery>();
     public DbSet<LoyaltyTransaction> LoyaltyTransactions => Set<LoyaltyTransaction>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
@@ -132,6 +133,7 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<AuditLog>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
         modelBuilder.Entity<ShopSettings>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
         modelBuilder.Entity<TenantEntitlement>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
+        modelBuilder.Entity<OwnerRecovery>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
         // The registry row of a tenant is that tenant's own: its id is the tenant id.
         modelBuilder.Entity<Tenant>().HasQueryFilter(e => CurrentTenantId == null || e.Id == CurrentTenantId);
         // OrderItem has no TenantId of its own; it follows its order.
@@ -226,6 +228,10 @@ public class ApplicationDbContext : DbContext
             entity.Property(e => e.Email).HasMaxLength(200);
             entity.Property(e => e.Phone).HasMaxLength(50);
             entity.Property(e => e.Address).HasMaxLength(500);
+            // Nullable, so that going back to an older version, which does not know the column,
+            // can still add tenants. The unique index allows any number of nulls.
+            entity.Property(e => e.LoginCode).HasMaxLength(20);
+            entity.HasIndex(e => e.LoginCode).IsUnique();
         });
 
         // One entitlement per tenant
@@ -299,6 +305,21 @@ public class ApplicationDbContext : DbContext
         });
         // A token is only reachable through its user, so it follows the user's tenant filter.
         modelBuilder.Entity<RefreshToken>().HasQueryFilter(e => CurrentTenantId == null || e.User!.TenantId == CurrentTenantId);
+
+        // Links with which an owner sets a new password
+        modelBuilder.Entity<OwnerRecovery>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+            entity.HasIndex(e => e.RequestId).IsUnique();
+            entity.Property(e => e.TokenHash).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Reason).HasMaxLength(500).IsRequired();
+
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
         // Configure PushSubscription entity
         modelBuilder.Entity<PushSubscription>(entity =>

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { after, before, beforeEach, describe, it } from 'node:test'
-import { createStack, deploy, DeployError, mergeEnv, stackEnvFrom, waitHealthy } from './portainer.mjs'
+import { canDeploy, createStack, deploy, DeployError, mergeEnv, preflight, stackEnvFrom, waitHealthy } from './portainer.mjs'
 
 /** Requests received by the fake server, and the stacks it "has". */
 let requests
@@ -246,8 +246,76 @@ describe('deploy through the webhook', () => {
   })
 })
 
+describe('preflight', () => {
+  const verifiable = { HEALTH_URL: 'https://pos.example.com/health', EXPECTED_VERSION: 'sha-new' }
+  const viaApi = { PORTAINER_URL: 'https://portainer.example.com', PORTAINER_API_KEY: 'key' }
+  const viaWebhook = { PORTAINER_WEBHOOK_URL: 'https://portainer.example.com/hook' }
+
+  it('allows a deployment that can be carried out and verified', () => {
+    assert.equal(canDeploy({ ...verifiable, ...viaApi }), true)
+    assert.equal(canDeploy({ ...verifiable, ...viaWebhook }), true)
+  })
+
+  it('refuses one that could not be verified or carried out, before anything changes', () => {
+    for (const way of [viaApi, viaWebhook]) {
+      for (const name of ['HEALTH_URL', 'EXPECTED_VERSION']) {
+        for (const value of [undefined, '', '  ']) {
+          assert.throws(
+            () => canDeploy({ ...verifiable, ...way, [name]: value }),
+            (error) => error instanceof DeployError && error.message.startsWith('Nothing was redeployed') && error.message.includes(`not set: ${name}.`),
+          )
+        }
+      }
+    }
+    assert.throws(() => canDeploy({ ...verifiable, PORTAINER_API_KEY: 'key' }), /not set: PORTAINER_URL\./)
+  })
+
+  it('does not fail without any configuration, and says clearly that nothing was deployed', async () => {
+    // GitHub Actions passes secrets and variables that do not exist as empty strings.
+    for (const env of [{}, { ...verifiable, PORTAINER_URL: '', PORTAINER_API_KEY: '', PORTAINER_WEBHOOK_URL: '' }]) {
+      const files = { output: '', summary: '' }
+      const lines = []
+      const result = await preflight(
+        { ...env, GITHUB_OUTPUT: 'output', GITHUB_STEP_SUMMARY: 'summary' },
+        { log: (line) => lines.push(line), append: (file, text) => (files[file] += text) },
+      )
+      assert.equal(result, false)
+      assert.equal(files.output, 'configured=false\n')
+      assert.match(files.summary, /^## Nothing was deployed\n/)
+      assert.match(lines.join('\n'), /^::warning title=Nothing was deployed::/)
+    }
+  })
+
+  it('lets the next steps go ahead, without printing a secret', async () => {
+    let output = ''
+    const lines = []
+    await preflight(
+      { ...verifiable, ...viaApi, PORTAINER_API_KEY: 'very-secret', GITHUB_OUTPUT: 'output' },
+      { log: (line) => lines.push(line), append: (_, text) => (output += text) },
+    )
+    assert.equal(output, 'configured=true\n')
+    assert.doesNotMatch(lines.join('\n'), /very-secret/)
+  })
+})
+
 describe('wait-healthy', () => {
   const fast = { ...quiet, sleep: async () => {} }
+
+  it('never accepts whatever version happens to be running', async () => {
+    for (const EXPECTED_VERSION of [undefined, '', ' ']) {
+      await assert.rejects(waitHealthy({ HEALTH_URL: `${baseUrl}/health`, EXPECTED_VERSION }, fast), /EXPECTED_VERSION is not set/)
+    }
+  })
+
+  it('does not take an answer without a version for the new one', async () => {
+    for (const body of ['{}', 'null', '<html></html>']) {
+      const fetchImpl = async () => new Response(body)
+      await assert.rejects(
+        waitHealthy({ HEALTH_URL: 'http://fake/health', EXPECTED_VERSION: 'sha-new', HEALTH_TIMEOUT_SECONDS: '0' }, { ...fast, fetchImpl }),
+        /did not become healthy on version sha-new/,
+      )
+    }
+  })
 
   it('returns once the expected version is live', async () => {
     await waitHealthy({ HEALTH_URL: `${baseUrl}/health`, EXPECTED_VERSION: 'sha-new' }, fast)

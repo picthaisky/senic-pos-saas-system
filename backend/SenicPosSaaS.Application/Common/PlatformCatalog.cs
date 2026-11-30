@@ -14,9 +14,9 @@ public static class PlatformCatalog
     public const string OwnerLoginField = "email";
 
     /// <summary>
-    /// An email is unique only within its tenant, and signing in takes the tenant id as well
-    /// (Users has a unique index on TenantId + Email), so the platform must hand the owner the
-    /// tenant id too. "global" would tell it the email alone is enough.
+    /// An email is unique only within its tenant (Users has a unique index on TenantId + Email),
+    /// and signing in takes the shop code or the tenant id as well, so the platform must hand
+    /// the owner the tenant's loginCode too. "global" would tell it the email alone is enough.
     /// </summary>
     public const string OwnerLoginScope = "tenant";
 
@@ -75,6 +75,11 @@ public static class PlatformErrorCodes
     /// within its tenant only, and a new tenant has no users, so this is never returned.
     /// </summary>
     public const string OwnerLoginTaken = "owner_login_taken";
+    public const string OwnerNotFound = "owner_not_found";
+    /// <summary>The request id of an owner recovery was used before; its link is never shown again.</summary>
+    public const string RecoveryAlreadyRequested = "recovery_already_requested";
+    /// <summary>No valid public HTTPS address (OwnerRecovery:PublicUrl) to build the link from.</summary>
+    public const string RecoveryNotConfigured = "recovery_not_configured";
     public const string ImpersonationNotSupported = "impersonation_not_supported";
     public const string Busy = "platform_write_busy";
 }

@@ -15,6 +15,9 @@ public class CurrentSubscriptionDto
     /// <summary>End of the paid or trial period; null when the plan has no end.</summary>
     public DateTime? ValidUntil { get; set; }
 
+    /// <summary>When the shop stops working even though its status allows work; null when no time is set.</summary>
+    public DateTime? BlockAfter { get; set; }
+
     /// <summary>Whole days until <see cref="ValidUntil"/>, negative once it has passed; null when there is no end.</summary>
     public int? DaysUntilExpiry { get; set; }
 
@@ -32,4 +35,10 @@ public class CurrentSubscriptionDto
     /// shown for information and nothing is blocked.
     /// </summary>
     public bool Enforced { get; set; }
+
+    /// <summary>
+    /// Whether the shop may be used now, by the rule that sign-in follows and this server's
+    /// clock. Always true while <see cref="Enforced"/> is false.
+    /// </summary>
+    public bool MayWork { get; set; }
 }
