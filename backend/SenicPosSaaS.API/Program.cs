@@ -249,6 +249,7 @@ builder.Services.AddSingleton<IFileStorage>(sp => new SenicPosSaaS.Infrastructur
     sp.GetRequiredService<IConfiguration>()["Storage:Path"] is { Length: > 0 } path ? path : Path.Combine(AppContext.BaseDirectory, "uploads")));
 builder.Services.AddSingleton<IItemImportReader, SenicPosSaaS.Infrastructure.Reports.ItemImportReader>();
 builder.Services.AddSingleton<ISalesReportWorkbook, SenicPosSaaS.Infrastructure.Reports.SalesReportWorkbook>();
+builder.Services.AddSingleton<IReceiptPdf, SenicPosSaaS.Infrastructure.Reports.ReceiptPdf>();
 builder.Services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
 
 // CORS: only the origins listed in Cors:AllowedOrigins, with credentials so the browser sends

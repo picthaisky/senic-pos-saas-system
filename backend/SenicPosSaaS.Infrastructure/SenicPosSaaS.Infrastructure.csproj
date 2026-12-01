@@ -13,6 +13,13 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <!-- Receipts as PDF. Community licence: see Reports/ReceiptPdf.cs. -->
+    <PackageReference Include="QuestPDF" Version="2026.5.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The receipt's font, built in so the result does not depend on the server's fonts. Licence: Fonts/OFL.txt. -->
+    <EmbeddedResource Include="Fonts\*.ttf" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -21,6 +21,13 @@ public interface ISalesReportWorkbook
     byte[] Build(SalesReportDto report, string language);
 }
 
+/// <summary>Draws the receipt of one bill as a PDF (Infrastructure, which has the PDF library and the font).</summary>
+public interface IReceiptPdf
+{
+    /// <param name="timeZone">The shop's: the bill's time is printed in it.</param>
+    byte[] Build(DTOs.Order.OrderDto order, DTOs.Shop.ShopSettingsDto shop, TimeZoneInfo timeZone);
+}
+
 public class SalesReportService : ISalesReportService
 {
     private readonly ISalesReportRepository _reports;

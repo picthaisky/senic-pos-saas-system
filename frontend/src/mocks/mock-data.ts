@@ -1080,6 +1080,11 @@ export const dataRoutes: MockRoute[] = [
   ],
   [
     'GET',
+    '/orders/:id/receipt',
+    () => ({ status: 200, data: new Blob(['%PDF-1.7 mock receipt'], { type: 'application/pdf' }) }),
+  ],
+  [
+    'GET',
     '/reports/sales.xlsx',
     // Not a real workbook: enough for the page to have a file to save.
     () => ({ status: 200, data: new Blob(['mock workbook']) }),

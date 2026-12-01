@@ -191,6 +191,10 @@ if (!credentials) {
     )
     const again = await call('POST', '/api/orders', sale)
     check('the same clientOrderId returns the same order', again.json?.id === order.json?.id)
+    // Drawn on the server with a font built into the API: it must work in the real image, which has no fonts.
+    const receipt = await fetch(`${base}/api/orders/${order.json?.id}/receipt`, { headers: { Authorization: `Bearer ${token}`, ...(cookie ? { Cookie: cookie } : {}) } })
+    const receiptStart = new TextDecoder().decode(new Uint8Array(await receipt.arrayBuffer()).slice(0, 5))
+    check('the receipt of the bill as a PDF', receipt.status === 200 && receipt.headers.get('content-type') === 'application/pdf' && receiptStart === '%PDF-', `status ${receipt.status}`)
 
     const walkIn = await call('POST', '/api/orders', {
       customerId: null,
