@@ -4,6 +4,11 @@
     <ProjectReference Include="..\SenicPosSaaS.Domain\SenicPosSaaS.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Only the interfaces: what is logged, and where it goes, is the host's. -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
