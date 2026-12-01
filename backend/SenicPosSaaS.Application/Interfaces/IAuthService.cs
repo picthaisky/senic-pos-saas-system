@@ -45,6 +45,12 @@ public interface IAccessTokenFactory
 {
     (string Token, DateTime ExpiresAt) Create(User user);
 
+    /// <summary>
+    /// The token of a support session: an owner's view of the tenant, no user id, and the mark
+    /// that makes every request with it read-only. It ends at <paramref name="expiresAt"/>.
+    /// </summary>
+    string CreateForSupport(Guid tenantId, string actor, Guid sessionId, DateTime expiresAt);
+
     /// <summary>How long a refresh token stays valid.</summary>
     TimeSpan RefreshTokenLifetime { get; }
 }

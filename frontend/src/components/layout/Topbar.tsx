@@ -9,6 +9,7 @@ import { signOut } from '@/features/auth/sign-out'
 import { OfflineQueueButton } from '@/features/pos/components/OfflineQueue'
 import { exportQueue } from '@/features/pos/offline/export'
 import { useOrderQueue } from '@/features/pos/offline/queue'
+import { useAuthStore } from '@/stores/auth'
 import { useNetworkStore } from '@/stores/network'
 import { useThemeStore } from '@/stores/theme'
 
@@ -20,6 +21,8 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const [loggingOut, setLoggingOut] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
   const queued = useOrderQueue((state) => state.orders)
+  // A support session only looks: no sales to send, no alerts to receive, no password to change.
+  const support = useAuthStore((state) => state.user?.isSupport === true)
   const [confirmingLogout, setConfirmingLogout] = useState(false)
 
   async function handleLogout() {
@@ -53,9 +56,9 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
           {t('offline.badge')}
         </span>
       )}
-      <OfflineQueueButton />
+      {!support && <OfflineQueueButton />}
       <InstallAppButton />
-      <PushToggle />
+      {!support && <PushToggle />}
 
       <Button
         variant="ghost"
@@ -79,17 +82,19 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
         <ThemeIcon className="size-5" />
       </Button>
 
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={t('account.changePassword')}
-        title={t('account.changePassword')}
-        // Needs the server, so it is not offered while offline.
-        disabled={!online}
-        onClick={() => setChangingPassword(true)}
-      >
-        <KeyRound className="size-5" />
-      </Button>
+      {!support && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t('account.changePassword')}
+          title={t('account.changePassword')}
+          // Needs the server, so it is not offered while offline.
+          disabled={!online}
+          onClick={() => setChangingPassword(true)}
+        >
+          <KeyRound className="size-5" />
+        </Button>
+      )}
 
       <Button
         variant="ghost"
@@ -97,7 +102,9 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
         className="h-10"
         loading={loggingOut}
         // Unsent sales stay on this device; whoever signs out should know they are leaving them.
-        onClick={() => (queued.length > 0 ? setConfirmingLogout(true) : void handleLogout())}
+        onClick={() =>
+          queued.length > 0 && !support ? setConfirmingLogout(true) : void handleLogout()
+        }
       >
         {!loggingOut && <LogOut className="size-5" />}
         {/* Icon-only on small screens; the label stays available to screen readers. */}

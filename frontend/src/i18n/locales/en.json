@@ -219,6 +219,12 @@
     "toSignIn": "Go to sign-in",
     "linkMissing": "Open the link from your email again. If it no longer works, ask your provider for a new one."
   },
+  "support": {
+    "title": "Support view",
+    "banner": "Support view by {{email}} of the service provider. You can look at this shop but cannot change anything, and the shop's owner can see this visit.",
+    "endsAt": "Ends {{time}}.",
+    "linkMissing": "Open the link from the provider's console again. If it no longer works, ask for a new one there."
+  },
   "audit": {
     "time": "Time",
     "user": "By",
@@ -247,7 +253,8 @@
       "ShopSettings": "Shop settings",
       "Tenant": "Shop details at the provider",
       "TenantEntitlement": "Plan",
-      "OwnerRecovery": "Password recovery link for an owner"
+      "OwnerRecovery": "Password recovery link for an owner",
+      "SupportSession": "Read-only visit by the service provider"
     },
     "fieldsOf": {
       "TenantEntitlement": {
@@ -288,6 +295,7 @@
       "reason": "Reason",
       "expiresAt": "Link works until",
       "usedAt": "Link used",
+      "sessionExpiresAt": "Visit ends",
       "version": "Plan version",
       "planCode": "Plan code",
       "planName": "Plan",
@@ -659,6 +667,8 @@
     "image_too_large": "The picture is larger than {{megabytes}} MB",
     "item_has_sales": "This item has been sold, so it cannot be deleted. Make it inactive instead.",
     "admin_role_restricted": "Only an Admin can add an Admin, make someone an Admin or reset an Admin's password",
+    "support_link_invalid": "This link cannot be used. It may have expired or been used already. Ask for a new one in the provider's console.",
+    "support_read_only": "Support view: you can look at the shop but cannot change anything.",
     "recovery_link_invalid": "This link cannot be used. It may have expired, been used already or been replaced by a newer one. Ask your provider for a new link.",
     "subscription_inactive": "The shop's plan does not allow it to be used at the moment. Please contact your provider.",
     "user_limit_reached": "The shop's plan allows {{limit}} active users. Deactivate a user or change plan.",

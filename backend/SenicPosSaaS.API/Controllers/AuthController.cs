@@ -137,6 +137,10 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<UserDto>> Me(CancellationToken cancellationToken)
     {
+        // A support session is nobody in the users table: it is described by its own token.
+        if (SupportIdentity.SessionOf(User) != null && Guid.TryParse(User.FindFirstValue(AppClaims.TenantId), out var tenantId))
+            return Ok(SupportIdentity.Describe(tenantId, User.FindFirstValue(AppClaims.Email) ?? string.Empty));
+
         var user = Guid.TryParse(User.FindFirstValue(AppClaims.UserId), out var userId)
             ? await _authService.GetUserAsync(userId, cancellationToken)
             : null;

@@ -57,7 +57,7 @@ public class OwnerRecoverySettings : IOwnerRecoverySettings
     /// root of an https site with a public domain name: no http, IP address, name of one part,
     /// private ending, user name, path, query or fragment.
     /// </summary>
-    public static string? BuildPageUrl(string? publicUrl)
+    public static string? BuildPageUrl(string? publicUrl, string pagePath = PagePath)
     {
         if (!Uri.TryCreate(publicUrl?.Trim(), UriKind.Absolute, out var uri)) return null;
         if (uri.Scheme != Uri.UriSchemeHttps || uri.HostNameType != UriHostNameType.Dns) return null;
@@ -67,6 +67,6 @@ public class OwnerRecoverySettings : IOwnerRecoverySettings
         if (labels.Length < 2 || labels.Any(label => label.Length == 0) || PrivateEndings.Contains(labels[^1], StringComparer.OrdinalIgnoreCase)) return null;
 
         var port = uri.IsDefaultPort ? string.Empty : $":{uri.Port}";
-        return $"https://{uri.IdnHost}{port}{PagePath}";
+        return $"https://{uri.IdnHost}{port}{pagePath}";
     }
 }

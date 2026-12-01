@@ -37,6 +37,18 @@ public class UserDto
     public string Name { get; set; } = string.Empty;
     public Guid TenantId { get; set; }
     public UserRole Role { get; set; }
+    /// <summary>
+    /// True for a support session: the service provider's staff looking at the shop, read-only.
+    /// <see cref="Id"/> is then the empty GUID and <see cref="Email"/> is who they are at the platform.
+    /// </summary>
+    public bool IsSupport { get; set; }
+}
+
+/// <summary>The token of a support link, which starts its session.</summary>
+public class SupportTokenDto
+{
+    [Required, StringLength(200)]
+    public string Token { get; set; } = string.Empty;
 }
 
 /// <summary>Body of a successful login or refresh.</summary>

@@ -2,6 +2,7 @@ import axios, { type AxiosError } from 'axios'
 import i18n from '@/i18n'
 import { env } from '@/lib/env'
 import { type AuthSession, useAuthStore } from '@/stores/auth'
+import { toast } from '@/stores/toast'
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -9,6 +10,8 @@ declare module 'axios' {
     skipAuthRefresh?: boolean
     /** Internal: marks a request that was already replayed after a refresh. */
     _retried?: boolean
+    /** Internal: the request was sent with the token of a support session. Never refreshed or replayed. */
+    _support?: boolean
   }
 }
 
@@ -19,8 +22,10 @@ export const api = axios.create({
 })
 
 api.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().accessToken
+  const { accessToken: token, user } = useAuthStore.getState()
   if (token) config.headers.set('Authorization', `Bearer ${token}`)
+  // Remembered on the request itself: by the time its answer arrives the session may be over.
+  if (token && user?.isSupport) config._support = true
   return config
 })
 
@@ -37,6 +42,14 @@ export function isNetworkError(error: unknown): boolean {
 
 let refreshInFlight: Promise<void> | null = null
 
+const inSupportSession = () => useAuthStore.getState().user?.isSupport === true
+
+/**
+ * A support session is or was in this tab, and nobody has signed in by hand since. The refresh
+ * cookie of this browser, if any, is a user's of the shop: it is not used until they sign in.
+ */
+const afterSupport = () => useAuthStore.getState().afterSupport
+
 /**
  * Exchanges the refresh cookie for a new access token. Concurrent callers share one request,
  * so a burst of 401s (or the startup check under StrictMode) refreshes only once.
@@ -46,11 +59,24 @@ let refreshInFlight: Promise<void> | null = null
  * their fault), and at startup the last user is restored as an offline session.
  */
 export function refreshSession(): Promise<void> {
+  // A support session has nothing to refresh with. The cookie in this browser, if any, is a
+  // user's of the shop, and must not quietly take the support session's place: not while it
+  // runs, not when it ends, and not when the page is reloaded.
+  if (afterSupport()) {
+    const auth = useAuthStore.getState()
+    if (auth.status === 'loading') auth.clearSession()
+    return Promise.reject(new Error('Sign in again: a support session cannot be refreshed'))
+  }
+
   refreshInFlight ??= api
     .post<AuthSession>('/auth/refresh', null, { skipAuthRefresh: true })
-    .then(({ data }) => useAuthStore.getState().setSession(data))
+    .then(({ data }) => {
+      // A support session that started while this was under way stays, and so does its end.
+      if (!afterSupport()) useAuthStore.getState().setSession(data)
+    })
     .catch((error: unknown) => {
       const auth = useAuthStore.getState()
+      if (afterSupport()) throw error
       if (!isNetworkError(error)) {
         auth.clearSession()
       } else if (auth.status === 'loading' && !auth.resumeOffline()) {
@@ -66,6 +92,16 @@ export function refreshSession(): Promise<void> {
 
 api.interceptors.response.use(undefined, async (error: AxiosError) => {
   const config = error.config
+  if (config?._support) {
+    // Its token ran out: the session is over, and the sign-in page says so by being there.
+    // Nothing is asked again, whoever is signed in by now: a request made in a read-only
+    // session must never be repeated with anyone else's token.
+    if (error.response?.status === 401 && inSupportSession()) useAuthStore.getState().clearSession()
+    // Said here once for every screen, because any button on any page may be pressed.
+    if ((error.response?.data as ProblemDetails | undefined)?.code === 'support_read_only')
+      toast.error(String(i18n.t('errors.support_read_only')))
+    throw error
+  }
   const shouldRefresh =
     error.response?.status === 401 && config && !config.skipAuthRefresh && !config._retried
   if (!shouldRefresh) throw error

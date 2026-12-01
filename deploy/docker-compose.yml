@@ -222,6 +222,10 @@ services:
       # Without it the API works as usual and refuses to make such links.
       OwnerRecovery__PublicUrl: ${PUBLIC_URL:-}
       OwnerRecovery__LinkMinutes: ${OWNER_RECOVERY_LINK_MINUTES:-30}
+      # Optional: lets the tenants platform ask for links with which its staff look at a shop,
+      # read-only, for a short time. Off unless set to true; it also needs PUBLIC_URL.
+      SupportAccess__Enabled: ${SUPPORT_ACCESS_ENABLED:-false}
+      SupportAccess__SessionMinutes: ${SUPPORT_SESSION_MINUTES:-30}
       # Optional: push notifications (all three, or none).
       Push__PublicKey: ${PUSH_PUBLIC_KEY:-}
       Push__PrivateKey: ${PUSH_PRIVATE_KEY:-}

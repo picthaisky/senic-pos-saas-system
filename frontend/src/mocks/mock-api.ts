@@ -132,6 +132,29 @@ const authRoutes: MockRoute[] = [
         ? recoveryLinkInvalid
         : { status: 200, data: { shopCode: 'K7RM-4WXC', email: 'owner@shop.test' } },
   ],
+  // Any link works, except one whose token is "invalid".
+  [
+    'POST',
+    '/auth/support-session',
+    ({ body }) =>
+      (body as { token: string }).token === 'invalid'
+        ? { status: 400, data: { title: 'Bad Request', status: 400, code: 'support_link_invalid' } }
+        : {
+            status: 200,
+            data: {
+              accessToken: 'support-token',
+              expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+              user: {
+                id: '00000000-0000-0000-0000-000000000000',
+                email: 'nok@provider.test',
+                name: 'Senic support',
+                tenantId: 't1',
+                role: 'Owner',
+                isSupport: true,
+              },
+            },
+          },
+  ],
   [
     'GET',
     '/auth/me',

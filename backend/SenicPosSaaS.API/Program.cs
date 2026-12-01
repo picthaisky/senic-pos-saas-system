@@ -147,6 +147,8 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<LoginAttemptLimiter>();
 builder.Services.AddOptions<OwnerRecoveryOptions>().BindConfiguration(OwnerRecoveryOptions.SectionName);
 builder.Services.AddSingleton<IOwnerRecoverySettings, OwnerRecoverySettings>();
+builder.Services.AddOptions<SupportAccessOptions>().BindConfiguration(SupportAccessOptions.SectionName);
+builder.Services.AddSingleton<ISupportAccessSettings, SupportAccessSettings>();
 builder.Services.AddRateLimiter(limiter =>
 {
     static RateLimitPartition<string> PerAddress(HttpContext context, int perMinute) =>
@@ -227,6 +229,7 @@ builder.Services.AddScoped<ISalesReportRepository, SalesReportRepository>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IOwnerRecoveryService, OwnerRecoveryService>();
+builder.Services.AddScoped<ISupportAccessService, SupportAccessService>();
 builder.Services.AddSingleton<ILoginCodeGenerator, LoginCodeGenerator>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IShopSettingsService, ShopSettingsService>();
@@ -293,6 +296,13 @@ else if (string.IsNullOrWhiteSpace(recoveryUrl))
 else
     app.Logger.LogWarning("Owner recovery: off. OwnerRecovery:PublicUrl must be the root of the app's public https address, such as https://pos.example.com");
 
+if (app.Services.GetRequiredService<ISupportAccessSettings>().PageUrl != null)
+    app.Logger.LogWarning("Support access: on. The tenants platform can ask for links with which its staff look at a shop, read-only");
+else if (app.Services.GetRequiredService<IOptions<SupportAccessOptions>>().Value.Enabled)
+    app.Logger.LogWarning("Support access: off, although SupportAccess:Enabled is set. It needs the app's public https address in OwnerRecovery:PublicUrl");
+else
+    app.Logger.LogInformation("Support access: off (SupportAccess:Enabled is not set)");
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -342,6 +352,8 @@ app.UseCors();
 app.UseRateLimiter();
 
 app.UseAuthentication();
+// A support session's token reads only: refused here, before any role check or controller.
+app.UseMiddleware<SupportReadOnlyMiddleware>();
 app.UseAuthorization();
 
 app.MapControllers();

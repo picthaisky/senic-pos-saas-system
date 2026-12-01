@@ -46,6 +46,15 @@ export const authApi = {
       )
       .then((response) => response.data),
 
+  /**
+   * Spends a support link and starts its read-only session. 400 `support_link_invalid` for every
+   * link that cannot be used, whatever the reason. Sent without the token of whoever is signed in.
+   */
+  startSupportSession: (token: string) =>
+    api
+      .post<AuthSession>('/auth/support-session', { token }, { skipAuthRefresh: true })
+      .then((response) => response.data),
+
   /** Sets the password and signs the owner out everywhere. Signs nobody in. */
   completeRecovery: (request: { token: string; newPassword: string }) =>
     api

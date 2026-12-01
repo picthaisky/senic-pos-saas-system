@@ -16,7 +16,7 @@ const composeFile = fileURLToPath(new URL('./docker-compose.yml', import.meta.ur
 const SENIC_INTERNAL = '172.30.0.0/24'
 
 /** Variables added to a stack that is already running: it must start without them. */
-const OPTIONAL = ['PUBLIC_URL', 'OWNER_RECOVERY_LINK_MINUTES', 'LOG_DRIVER', 'LOG_MAX_SIZE', 'LOG_MAX_FILE']
+const OPTIONAL = ['PUBLIC_URL', 'OWNER_RECOVERY_LINK_MINUTES', 'SUPPORT_ACCESS_ENABLED', 'SUPPORT_SESSION_MINUTES', 'LOG_DRIVER', 'LOG_MAX_SIZE', 'LOG_MAX_FILE']
 
 /** The stack as Compose resolves it, with placeholders for the required secrets. */
 function resolve(extraEnv = {}) {
@@ -94,6 +94,16 @@ test('the log of every container is limited, and the limits can be changed', () 
     assert.equal(services.length, 6)
     for (const [name, service] of services) assert.deepEqual(service.logging, expected, name)
   }
+})
+
+test('support access is off until it is switched on', () => {
+  const off = resolve().services.api.environment
+  assert.equal(off.SupportAccess__Enabled, 'false')
+  assert.equal(off.SupportAccess__SessionMinutes, '30')
+
+  const on = resolve({ SUPPORT_ACCESS_ENABLED: 'true', SUPPORT_SESSION_MINUTES: '15' }).services.api.environment
+  assert.equal(on.SupportAccess__Enabled, 'true')
+  assert.equal(on.SupportAccess__SessionMinutes, '15')
 })
 
 test('recovery links are off until the public address is set', () => {

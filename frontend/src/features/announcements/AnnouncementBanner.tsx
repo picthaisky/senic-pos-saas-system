@@ -77,7 +77,8 @@ export function AnnouncementBanner() {
   if (shown.length === 0) return null
 
   function dismiss(announcement: Announcement) {
-    rememberDismissed(userId!, announcement, data!)
+    // A support session keeps nothing on the device: closed here until the page reloads.
+    if (!useAuthStore.getState().user?.isSupport) rememberDismissed(userId!, announcement, data!)
     setClosedHere((closed) => [...closed, `${userId}/${dismissalOf(announcement)}`])
   }
 

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Outlet } from 'react-router'
 import { useRealtime } from '@/app/realtime'
 import { AnnouncementBanner } from '@/features/announcements/AnnouncementBanner'
+import { SupportBanner } from '@/features/auth/components/SupportBanner'
 import { useOfflineSync } from '@/features/pos/offline/useOfflineSync'
 import { ReceiptPrintHost } from '@/features/receipt/print'
 import { Sidebar } from './Sidebar'
@@ -28,6 +29,7 @@ export function AppLayout() {
             {t('layout.notSecure')}
           </p>
         )}
+        <SupportBanner />
         <AnnouncementBanner />
         <main className="flex flex-1 flex-col overflow-y-auto p-4 sm:p-6">
           <Outlet />

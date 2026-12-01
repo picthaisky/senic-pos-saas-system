@@ -50,6 +50,9 @@ function remembered(tenantId: string | undefined): ShopSettings | undefined {
 }
 
 function remember(tenantId: string | undefined, settings: ShopSettings) {
+  // Not in a support session: the copy is for the shop's own devices to work offline with, and
+  // the provider's staff keep nothing of a shop they looked at.
+  if (useAuthStore.getState().user?.isSupport) return
   if (tenantId) localStorage.setItem(storageKey(tenantId), JSON.stringify(settings))
 }
 
