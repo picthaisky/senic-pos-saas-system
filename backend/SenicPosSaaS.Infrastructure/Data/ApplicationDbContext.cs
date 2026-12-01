@@ -35,6 +35,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<OwnerRecovery> OwnerRecoveries => Set<OwnerRecovery>();
+    public DbSet<SupportSession> SupportSessions => Set<SupportSession>();
     public DbSet<LoyaltyTransaction> LoyaltyTransactions => Set<LoyaltyTransaction>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
@@ -134,6 +135,7 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<ShopSettings>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
         modelBuilder.Entity<TenantEntitlement>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
         modelBuilder.Entity<OwnerRecovery>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
+        modelBuilder.Entity<SupportSession>().HasQueryFilter(e => CurrentTenantId == null || e.TenantId == CurrentTenantId);
         // The registry row of a tenant is that tenant's own: its id is the tenant id.
         modelBuilder.Entity<Tenant>().HasQueryFilter(e => CurrentTenantId == null || e.Id == CurrentTenantId);
         // OrderItem has no TenantId of its own; it follows its order.
@@ -319,6 +321,17 @@ public class ApplicationDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Links with which the service provider's staff look at a shop, read-only
+        modelBuilder.Entity<SupportSession>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.CreatedAt });
+            entity.Property(e => e.TokenHash).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Actor).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Reason).HasMaxLength(500).IsRequired();
         });
 
         // Configure PushSubscription entity

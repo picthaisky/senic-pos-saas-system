@@ -13,7 +13,7 @@
 | Real-time | `NotificationsHub`, `RealtimeNotifier` | `app/realtime.ts` | ใช้ได้ |
 | Push | `PushController`, `PushSubscriptionService`, `WebPushSender` | `lib/push.ts`, `public/push-sw.js` | ใช้ได้ ยังไม่เคยทดสอบบนอุปกรณ์จริง |
 | Subscriptions | `SubscriptionsController`, `EntitlementService` | `features/subscription` (อ่านอย่างเดียว) | ใช้ได้ การบังคับใช้ปิดไว้เป็นค่าเริ่มต้น |
-| เชื่อมต่อ platform | `PlatformIntegrationController`, `PlatformGateMiddleware`, `PlatformTenantService` | – | มี integration API ครบ ยกเว้น impersonation (ยังไม่ได้ทำ) |
+| เชื่อมต่อ platform | `PlatformIntegrationController`, `PlatformGateMiddleware`, `PlatformTenantService` | – | มี integration API ครบ impersonation เป็นแบบดูอย่างเดียวและปิดไว้เป็นค่าเริ่มต้น |
 | กู้บัญชีเจ้าของร้าน | `OwnerRecoveryController`, `OwnerRecoveryService` | `features/auth/pages/RecoveryPage.tsx` | ใช้ได้เมื่อตั้ง `PUBLIC_URL` และ platform เป็นผู้ขอลิงก์ |
 | User management | `UsersController`, `UserService` | `features/users` | ใช้ได้ |
 | Reports, Receipts, Payments | ยังไม่มี | ยังไม่มี | ยังไม่มี |
@@ -128,7 +128,7 @@
 | Login โดยไม่ใช้ UUID (**เสร็จแล้ว:** รหัสร้าน) | Authentication | – |
 | กู้บัญชีเจ้าของร้าน (**เสร็จใน POS** รอ platform และกติกาของผู้ให้บริการ) | Authentication, integration API | กลาง |
 | เปิดใช้การบังคับ subscription (โค้ดมีแล้ว ปิดไว้) | Subscriptions | กลาง |
-| เข้าใช้ร้านเพื่อช่วยเหลือ (impersonation): **ยังไม่ได้ทำ** รอเจ้าของโครงการตัดสินใจ | Authentication, integration API, Real-time | สูง |
+| เข้าดูร้านเพื่อช่วยเหลือ (impersonation): ทำแล้วแบบดูอย่างเดียว ปิดไว้เป็นค่าเริ่มต้น (`SUPPORT_ACCESS_ENABLED`) ที่ยังไม่มีคือการแก้ไขแทนร้านและการยกเลิกก่อนหมดเวลา | Authentication, integration API | ต่ำ |
 | รองรับ API หลาย instance | Real-time, Push, Deploy | กลาง |
 | Observability | ทุกโมดูล | กลาง |
 

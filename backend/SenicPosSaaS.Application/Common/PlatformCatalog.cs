@@ -81,5 +81,7 @@ public static class PlatformErrorCodes
     /// <summary>No valid public HTTPS address (OwnerRecovery:PublicUrl) to build the link from.</summary>
     public const string RecoveryNotConfigured = "recovery_not_configured";
     public const string ImpersonationNotSupported = "impersonation_not_supported";
+    /// <summary>Impersonation of a tenant with no active owner.</summary>
+    public const string NoActiveUser = "no_active_user";
     public const string Busy = "platform_write_busy";
 }

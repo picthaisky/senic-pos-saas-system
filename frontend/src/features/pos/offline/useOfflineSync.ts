@@ -13,7 +13,11 @@ import { protectStorage } from './storage'
  */
 export function useOfflineSync() {
   const { t } = useTranslation()
-  const tenantId = useAuthStore((state) => state.user?.tenantId)
+  // Not for a support session: it cannot send a sale, and the ones waiting on this device are
+  // for the shop's own people to send.
+  const tenantId = useAuthStore((state) =>
+    state.user?.isSupport ? undefined : state.user?.tenantId,
+  )
   const online = useNetworkStore((state) => state.online)
 
   useEffect(() => {

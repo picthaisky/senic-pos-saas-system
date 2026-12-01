@@ -40,7 +40,8 @@ export function onLowStock(message: string) {
  */
 export function useRealtime() {
   const { t } = useTranslation()
-  const userId = useAuthStore((state) => state.user?.id)
+  // Not for a support session: the hub refuses it, as it refuses everything that is not a read.
+  const userId = useAuthStore((state) => (state.user?.isSupport ? undefined : state.user?.id))
   const online = useNetworkStore((state) => state.online)
 
   useEffect(() => {

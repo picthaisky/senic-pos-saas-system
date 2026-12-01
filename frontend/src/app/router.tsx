@@ -5,7 +5,7 @@ import { RouteError } from '@/components/layout/RouteError'
 import { PageSpinner } from '@/components/ui'
 import { RequireAuth, RequireRole, StartRedirect } from '@/features/auth/components/guards'
 import { LoginPage } from '@/features/auth/pages/LoginPage'
-import { HOME_PATH, LOGIN_PATH, NAV_ITEMS, RECOVERY_PATH } from './navigation'
+import { HOME_PATH, LOGIN_PATH, NAV_ITEMS, RECOVERY_PATH, SUPPORT_PATH } from './navigation'
 
 // Each page is its own chunk, downloaded the first time the route is opened.
 const pages: Record<string, () => Promise<{ Component: ComponentType }>> = {
@@ -63,6 +63,11 @@ export const routes: RouteObject[] = [
           import('@/features/auth/pages/RecoveryPage').then((m) => ({ Component: m.RecoveryPage })),
       },
       {
+        path: SUPPORT_PATH,
+        lazy: () =>
+          import('@/features/auth/pages/SupportPage').then((m) => ({ Component: m.SupportPage })),
+      },
+      {
         element: <RequireAuth />,
         children: [
           {
@@ -74,7 +79,7 @@ export const routes: RouteObject[] = [
                 children: [
                   { index: true, element: <StartRedirect /> },
                   ...NAV_ITEMS.map((item) => ({
-                    element: <RequireRole roles={item.roles} />,
+                    element: <RequireRole roles={item.roles} notForSupport={item.notForSupport} />,
                     children: [{ path: item.path, lazy: pages[item.path] }],
                   })),
                 ],

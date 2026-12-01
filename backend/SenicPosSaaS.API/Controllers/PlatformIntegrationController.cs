@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SenicPosSaaS.API.Auth;
@@ -27,13 +28,17 @@ public class PlatformIntegrationController : ControllerBase
     private readonly IPlatformTenantService _tenants;
     private readonly IPlatformAnnouncementService _announcements;
     private readonly IOwnerRecoveryService _recovery;
+    private readonly ISupportAccessService _support;
+    private readonly ISupportAccessSettings _supportSettings;
     private readonly ILogger<PlatformIntegrationController> _logger;
 
-    public PlatformIntegrationController(IPlatformTenantService tenants, IPlatformAnnouncementService announcements, IOwnerRecoveryService recovery, ILogger<PlatformIntegrationController> logger)
+    public PlatformIntegrationController(IPlatformTenantService tenants, IPlatformAnnouncementService announcements, IOwnerRecoveryService recovery, ISupportAccessService support, ISupportAccessSettings supportSettings, ILogger<PlatformIntegrationController> logger)
     {
         _tenants = tenants;
         _announcements = announcements;
         _recovery = recovery;
+        _support = support;
+        _supportSettings = supportSettings;
         _logger = logger;
     }
 
@@ -47,7 +52,8 @@ public class PlatformIntegrationController : ControllerBase
         OwnerLoginField = PlatformCatalog.OwnerLoginField,
         LimitKeys = PlatformCatalog.LimitKeys.Select(k => new KeyLabelDto(k.Key, k.Label)).ToList(),
         FeatureKeys = PlatformCatalog.FeatureKeys.Select(k => new KeyLabelDto(k.Key, k.Label)).ToList(),
-        SupportsImpersonation = false,
+        // Only when switched on here and there is a public address to build the link from.
+        SupportsImpersonation = _supportSettings.PageUrl != null,
         OwnerLoginScope = PlatformCatalog.OwnerLoginScope,
         SupportsAnnouncements = true,
         SupportsLegacyImport = true,
@@ -169,12 +175,44 @@ public class PlatformIntegrationController : ControllerBase
     }
 
     /// <summary>
-    /// Not supported (capabilities say so): a sign-in for someone who is not a user of the shop
-    /// needs its own short-lived token, a way to show whose session it is, and an entry in the
-    /// shop's audit log for everything done with it. None of that exists yet.
+    /// Makes a single-use link with which the admin named in the body looks at the shop: one
+    /// short session that reads what an owner reads and changes nothing (SupportAccess). While
+    /// that is switched off the answer is 501 whatever the body, and capabilities say so.
     /// </summary>
     [HttpPost("tenants/{tenantId:guid}/impersonation")]
-    public ActionResult CreateImpersonation(Guid tenantId) =>
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult> CreateImpersonation(Guid tenantId, CancellationToken cancellationToken)
+    {
+        if (_supportSettings.PageUrl == null)
+            return ImpersonationNotSupported();
+
+        // Read here and not by the framework, so that the answer above does not depend on the body.
+        ImpersonationRequestDto? dto;
+        try
+        {
+            dto = await JsonSerializer.DeserializeAsync<ImpersonationRequestDto>(Request.Body, ImpersonationJson, cancellationToken);
+        }
+        catch (JsonException)
+        {
+            dto = null;
+        }
+        var actor = dto?.Actor?.Trim();
+        var reason = dto?.Reason?.Trim();
+        if (string.IsNullOrEmpty(actor) || actor.Length > 200 || string.IsNullOrEmpty(reason) || reason.Length > 500)
+            return this.CodedProblem(StatusCodes.Status400BadRequest, PlatformErrorCodes.InvalidRequest, "actor (at most 200 characters) and reason (at most 500) are required.");
+
+        var link = await _support.CreateLinkAsync(tenantId, actor, reason, cancellationToken);
+        if (link == null)
+            return ImpersonationNotSupported();
+
+        // Never the link itself: it lets whoever reads it look at the shop.
+        _logger.LogWarning("Support link made for tenant {TenantId} for {Actor}", tenantId, actor);
+        return Ok(link);
+    }
+
+    private static readonly JsonSerializerOptions ImpersonationJson = new(JsonSerializerDefaults.Web);
+
+    private ObjectResult ImpersonationNotSupported() =>
         this.CodedProblem(StatusCodes.Status501NotImplemented, PlatformErrorCodes.ImpersonationNotSupported, "This product does not support impersonation.");
 
     private ObjectResult TenantNotFound(Guid tenantId) =>

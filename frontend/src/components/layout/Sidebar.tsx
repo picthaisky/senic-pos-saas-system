@@ -1,11 +1,11 @@
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router'
-import { NAV_ITEMS } from '@/app/navigation'
+import { mayOpen, NAV_ITEMS } from '@/app/navigation'
 import { Button } from '@/components/ui'
 import { featureOn, useSubscription } from '@/features/subscription/api'
 import { cn } from '@/lib/cn'
-import { hasAnyRole, useAuthStore } from '@/stores/auth'
+import { useAuthStore } from '@/stores/auth'
 
 interface SidebarProps {
   /** Mobile drawer state; on large screens the sidebar is always visible. */
@@ -18,7 +18,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   const user = useAuthStore((state) => state.user)
   const plan = useSubscription().data
   const items = NAV_ITEMS.filter(
-    (item) => hasAnyRole(user, item.roles) && (!item.feature || featureOn(plan, item.feature)),
+    (item) => mayOpen(user, item) && (!item.feature || featureOn(plan, item.feature)),
   )
 
   return (

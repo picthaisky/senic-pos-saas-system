@@ -24,26 +24,34 @@ public class JwtAccessTokenFactory : IAccessTokenFactory
     public (string Token, DateTime ExpiresAt) Create(User user)
     {
         var expiresAt = DateTime.UtcNow.AddMinutes(_options.AccessTokenMinutes);
-        var descriptor = new SecurityTokenDescriptor
+        return (Sign(expiresAt,
+            new Claim(AppClaims.UserId, user.Id.ToString()),
+            new Claim(AppClaims.TenantId, user.TenantId.ToString()),
+            new Claim(AppClaims.Role, user.Role.ToString()),
+            new Claim(AppClaims.Email, user.Email),
+            new Claim(AppClaims.Name, user.Name)), expiresAt);
+    }
+
+    public string CreateForSupport(Guid tenantId, string actor, Guid sessionId, DateTime expiresAt) =>
+        // No user id: nothing done with this token can be recorded as a user's.
+        Sign(expiresAt,
+            new Claim(AppClaims.TenantId, tenantId.ToString()),
+            new Claim(AppClaims.Role, UserRole.Owner.ToString()),
+            new Claim(AppClaims.Email, actor),
+            new Claim(AppClaims.Name, SupportIdentity.DisplayName),
+            new Claim(AppClaims.SupportSession, sessionId.ToString()));
+
+    private string Sign(DateTime expiresAt, params Claim[] claims) =>
+        new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = _options.Issuer,
             Audience = _options.Audience,
             Expires = expiresAt,
-            Subject = new ClaimsIdentity(new[]
-            {
-                new Claim(AppClaims.UserId, user.Id.ToString()),
-                new Claim(AppClaims.TenantId, user.TenantId.ToString()),
-                new Claim(AppClaims.Role, user.Role.ToString()),
-                new Claim(AppClaims.Email, user.Email),
-                new Claim(AppClaims.Name, user.Name)
-            }),
+            Subject = new ClaimsIdentity(claims),
             SigningCredentials = new SigningCredentials(
                 new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.Key)),
                 SecurityAlgorithms.HmacSha256)
-        };
-
-        return (new JsonWebTokenHandler().CreateToken(descriptor), expiresAt);
-    }
+        });
 }
 
 /// <summary>ASP.NET Core Identity's password hasher (PBKDF2 with a per-password salt).</summary>

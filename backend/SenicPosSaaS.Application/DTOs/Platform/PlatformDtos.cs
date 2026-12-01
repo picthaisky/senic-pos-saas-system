@@ -216,3 +216,12 @@ public class ImpersonationRequestDto
     [Required, StringLength(500)]
     public string Reason { get; set; } = string.Empty;
 }
+
+public class ImpersonationLinkDto
+{
+    /// <summary>Opens the web app and starts the session. The token is in the fragment.</summary>
+    public string LoginUrl { get; set; } = string.Empty;
+
+    /// <summary>Until when the link can start its session.</summary>
+    public DateTime ExpiresAt { get; set; }
+}

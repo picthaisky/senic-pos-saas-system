@@ -32,6 +32,16 @@ export interface NavItem {
   roles?: readonly Role[]
   /** The feature of the shop's plan the page belongs to; it is left out of the menu without it. */
   feature?: FeatureKey
+  /** A page that only does things (selling): not offered to a support session, which can only look. */
+  notForSupport?: boolean
+}
+
+/** Whether the user may open the page, by role and by the kind of session. */
+export function mayOpen(
+  user: User | null,
+  item: Pick<NavItem, 'roles' | 'notForSupport'>,
+): boolean {
+  return hasAnyRole(user, item.roles) && !(item.notForSupport && user?.isSupport)
 }
 
 /**
@@ -46,7 +56,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: LayoutDashboard,
     roles: ['Admin', 'Owner', 'Viewer'],
   },
-  { path: '/pos', labelKey: 'nav.pos', icon: ShoppingCart, roles: ['Admin', 'Owner', 'Cashier'] },
+  {
+    path: '/pos',
+    labelKey: 'nav.pos',
+    icon: ShoppingCart,
+    roles: ['Admin', 'Owner', 'Cashier'],
+    notForSupport: true,
+  },
   { path: '/orders', labelKey: 'nav.orders', icon: Receipt, roles: ['Admin', 'Owner', 'Viewer'] },
   {
     path: '/reports',
@@ -83,8 +99,10 @@ export const HOME_PATH = '/'
 export const LOGIN_PATH = '/auth/login'
 /** Where recovery links lead. The API builds them (OwnerRecoverySettings.PagePath): keep both the same. */
 export const RECOVERY_PATH = '/auth/recovery'
+/** Where support links lead. The API builds them (SupportAccessSettings.PagePath): keep both the same. */
+export const SUPPORT_PATH = '/auth/support'
 
 /** The first page in the menu that the user may open: Dashboard for most, POS for a cashier. */
 export function startPathFor(user: User | null): string {
-  return NAV_ITEMS.find((item) => hasAnyRole(user, item.roles))?.path ?? LOGIN_PATH
+  return NAV_ITEMS.find((item) => mayOpen(user, item))?.path ?? LOGIN_PATH
 }

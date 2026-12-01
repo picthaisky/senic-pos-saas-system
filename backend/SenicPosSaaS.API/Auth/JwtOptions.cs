@@ -22,6 +22,8 @@ public static class AppClaims
     public const string Role = "role";
     public const string Email = "email";
     public const string Name = "name";
+    /// <summary>Only in the token of a support session (see <see cref="SupportIdentity"/>): its id. Such a token has no user id.</summary>
+    public const string SupportSession = "supportSession";
 }
 
 /// <summary>Role lists for <c>[Authorize(Roles = ...)]</c>, matching docs/API_REFERENCE.md.</summary>

@@ -15,7 +15,7 @@ Backend ทำตาม contract นี้ครบแล้ว และมี 
 | Enum           | ส่งเป็น string เช่น `"Cash"`, `"Completed"`                                                                          | ✅            |
 | วันที่            | ISO 8601 UTC เช่น `2026-11-27T08:30:00Z`                                                                           | ✅            |
 | Tenant         | หลัง login อ่านจาก claim `tenantId` ใน JWT เท่านั้น ไม่รับจาก URL หรือ body                                                         | ✅            |
-| Authentication | `Authorization: Bearer <accessToken>` ทุก endpoint ยกเว้น `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/owner-recovery/*`, `/api/images/*`, `/health`, `/health/ready` (integration API ใน §7 ใช้ key แยก)         | ✅            |
+| Authentication | `Authorization: Bearer <accessToken>` ทุก endpoint ยกเว้น `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/owner-recovery/*`, `/api/auth/support-session`, `/api/images/*`, `/health`, `/health/ready` (integration API ใน §7 ใช้ key แยก)         | ✅            |
 | Error          | RFC 7807 `ProblemDetails` (`title`, `status`, `detail`, `errors`) พร้อม `code` และ `params` (ดูหัวข้อ "รหัสของ error") | ✅            |
 | CORS           | อนุญาตเฉพาะ origin ของ frontend และ `AllowCredentials`                                                             | ✅            |
 
@@ -87,6 +87,7 @@ Role ที่ใช้: `Admin`, `Owner`, `Cashier`, `Viewer`
 | POST   | `/api/auth/change-password` | ผู้ใช้เปลี่ยนรหัสผ่านของตัวเอง |
 | POST   | `/api/auth/owner-recovery/check` | ดูว่าลิงก์กู้บัญชีเป็นของใคร (ไม่ต้อง login) |
 | POST   | `/api/auth/owner-recovery/complete` | ตั้งรหัสผ่านใหม่ด้วยลิงก์กู้บัญชี (ไม่ต้อง login) |
+| POST   | `/api/auth/support-session` | เริ่มการเข้าดูร้านของทีมงานผู้ให้บริการด้วยลิงก์ (ไม่ต้อง login) ดูหัวข้อ "ทีมงานผู้ให้บริการเข้าดูร้าน" |
 
 ```jsonc
 // POST /api/auth/login  request
@@ -182,6 +183,43 @@ Role ที่ใช้: `Admin`, `Owner`, `Cashier`, `Viewer`
 | `PublicUrl` | ที่อยู่ https สาธารณะของหน้าเว็บ เช่น `https://pos.example.com` ต้องเป็น root ของโดเมน ไม่รับ http, IP, localhost, ชื่อภายใน (`.local`, `.internal` ฯลฯ), path, query หรือชื่อผู้ใช้ ไม่ตั้งหรือตั้งผิด = ขอลิงก์ไม่ได้ (`503`) ส่วนอื่นทำงานปกติ |
 | `LinkMinutes` | อายุลิงก์ ค่าเริ่มต้น 30 ค่านอกช่วง 5–1440 ถูกปรับให้อยู่ในช่วง |
 | `RequestsPerMinutePerIp` | ค่าเริ่มต้น 10 |
+
+### ทีมงานผู้ให้บริการเข้าดูร้าน (ดูอย่างเดียว) ✅
+
+ปิดไว้เป็นค่าเริ่มต้น เปิดด้วย `SupportAccess:Enabled=true` และต้องมี `OwnerRecovery:PublicUrl` ที่ถูกต้อง
+ลิงก์ขอผ่าน integration API (§7 `POST /tenants/{id}/impersonation`) โดยผู้ขอต้องระบุว่าเป็นใครและเหตุผล
+
+```jsonc
+// POST /api/auth/support-session   request (ไม่ต้อง login)
+{ "token": "<ค่าหลัง #token= ในลิงก์>" }
+
+// 200: รูปแบบเดียวกับคำตอบของ login แต่ไม่มี cookie และไม่มี refresh token
+{
+  "accessToken": "eyJ...",
+  "expiresAt": "2026-12-01T03:30:00Z",
+  "user": { "id": "00000000-0000-0000-0000-000000000000", "email": "<อีเมลของทีมงานที่ platform>",
+            "name": "Senic support", "tenantId": "...", "role": "Owner", "isSupport": true }
+}
+```
+
+- ลิงก์คือ `<PublicUrl>/auth/support#token=...` ใช้เริ่มได้**ครั้งเดียว**ภายใน 5 นาที (`LinkMinutes`) เก็บเฉพาะ SHA-256 ของ token
+- ลิงก์ที่ใช้ไม่ได้ไม่ว่าเพราะเหตุใด ได้ `400` `support_link_invalid` เหมือนกัน ร้านที่ถูกระงับได้ `403` `subscription_inactive` เหมือนผู้ใช้ของร้าน และลิงก์ยังไม่ถูกใช้
+- access token นี้ไม่มี user id (`sub`) มี role `Owner` เพื่อให้อ่านได้ทุกหน้าที่เจ้าของร้านเห็น และมี claim `supportSession`
+  **ทุก request ที่ไม่ใช่ `GET`/`HEAD`/`OPTIONS` ถูกปฏิเสธด้วย `403` `support_read_only` ก่อนถึง controller** ไม่ว่า endpoint ใดและ role ใด
+  รวมถึง `/api/auth/logout`, `/api/auth/refresh`, `/api/auth/change-password` และ `/hubs/*` (ไม่มีการแจ้งเตือนสด)
+  ยกเว้น `POST /api/auth/login`, `/api/auth/owner-recovery/*` และ `/api/auth/support-session` ซึ่งไม่สนใจ token ที่ส่งมาอยู่แล้ว
+- การเข้าดูสิ้นสุดเมื่อ access token หมดอายุ (`SessionMinutes` ค่าเริ่มต้น 30 นาที) ต่ออายุไม่ได้ และยกเลิกก่อนเวลาไม่ได้
+  cookie ของผู้ใช้ร้านที่ login อยู่ในเบราว์เซอร์เดียวกันไม่ถูกแตะ
+- `GET /api/auth/me` ตอบ `user` แบบเดียวกับด้านบน ผู้ใช้ทั่วไปได้ `isSupport: false`
+- ประวัติการแก้ไขของร้านมีสองรายการ (`entityType=SupportSession`, `byPlatform: true`): `Created` ตอนขอลิงก์พร้อม**เหตุผลที่ผู้ขอพิมพ์** และ `Updated` ตอนเริ่มเข้าดู
+  ร้านเห็นเหตุผลและเวลา ส่วนอีเมลของทีมงานเก็บในฐานข้อมูลแต่ไม่แสดงให้ร้าน
+- ใช้ตัวนับ 10 ครั้งต่อนาทีต่อ IP ร่วมกับ `/api/auth/owner-recovery/*`
+
+| ค่าใน section `SupportAccess` | ความหมาย |
+| --- | --- |
+| `Enabled` | ค่าเริ่มต้น `false` |
+| `LinkMinutes` | อายุลิงก์ ค่าเริ่มต้น 5 ค่านอกช่วง 1–30 ถูกปรับให้อยู่ในช่วง |
+| `SessionMinutes` | อายุการเข้าดู ค่าเริ่มต้น 30 ค่านอกช่วง 5–120 ถูกปรับให้อยู่ในช่วง |
 
 ### จัดการผู้ใช้ของร้าน ✅
 
@@ -610,16 +648,16 @@ Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อย�
 
 | Method | Path                          | คำอธิบาย                                                                                                                                                                                                 |
 | ------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/capabilities`               | `product` = `pos`, `ownerLoginField` = `email`, `ownerLoginScope` = `tenant`, limit/feature ด้านบน, `supportsImpersonation` = `false`, `supportsAnnouncements` = `true`, `supportsLegacyImport` = `true`, `supportsOwnerRecovery` = `true` |
+| GET    | `/capabilities`               | `product` = `pos`, `ownerLoginField` = `email`, `ownerLoginScope` = `tenant`, limit/feature ด้านบน, `supportsImpersonation` = `true` เฉพาะเมื่อเปิด `SupportAccess` และมี `PublicUrl` ที่ถูกต้อง (ค่าเริ่มต้น `false`), `supportsAnnouncements` = `true`, `supportsLegacyImport` = `true`, `supportsOwnerRecovery` = `true` |
 | GET    | `/legacy/plans`               | `{ "items": [...] }` แพ็กเกจที่ POS ขายเองก่อนมี platform สำหรับการนำเข้า (ด้านล่าง) อ่านอย่างเดียว ตอบเหมือนเดิมทุกครั้ง                                                                                                |
 | GET    | `/tenants?page=&pageSize=`    | ร้านทั้งหมด (เก่าไปใหม่) พร้อม `loginCode`, entitlement และ `legacy`                                                                                                                                                       |
 | GET    | `/tenants/{id}`               | ร้านเดียว, `404` `tenant_not_found`                                                                                                                                                                       |
 | PUT    | `/tenants/{id}`               | สร้าง (`201`: ร้าน, ShopSettings, ผู้ใช้ Owner ใน transaction เดียว) หรือแก้เฉพาะข้อมูลร้าน (`200`) ส่งซ้ำได้ผลเท่าเดิม                                                                                                 |
 | PUT    | `/tenants/{id}/entitlement`   | เก็บเมื่อ `version` สูงกว่าที่มี และตอบ entitlement ที่ใช้อยู่เสมอ (`200`)                                                                                                                                           |
 | GET    | `/tenants/{id}/usage`         | `metrics`: `max_users` (ผู้ใช้ที่ใช้งานอยู่), `max_products` (สินค้า)                                                                                                                                             |
-| POST   | `/tenants/{id}/impersonation` | `501` `impersonation_not_supported` ยังไม่ได้ทำ (ดู §10)                                                                                                                                                                     |
 | GET    | `/tenants/{id}/owners` | `{ "items": [{ "id", "displayName", "email" }] }` เฉพาะ Owner ที่ใช้งานอยู่, `404` `tenant_not_found` |
 | POST   | `/tenants/{id}/owner-recovery` | ขอลิงก์กู้บัญชีเจ้าของร้าน (ด้านล่าง) |
+| POST   | `/tenants/{id}/impersonation` | ขอลิงก์ให้ทีมงานเข้าดูร้านแบบดูอย่างเดียว body `{ "actor", "reason" }` ตอบ `200` `{ "loginUrl", "expiresAt" }` ลิงก์มีอยู่ในคำตอบนี้ครั้งเดียว ห้ามเขียนลง log<br>`400` `invalid_request`, `404` `tenant_not_found`, `404` `no_active_user` (ร้านไม่มี Owner ที่ใช้งานอยู่) และ `501` `impersonation_not_supported` เมื่อไม่ได้เปิด ไม่ว่า body เป็นอะไร |
 | GET    | `/announcements`              | `{ "items": [...] }` ประกาศทั้งหมดที่ platform ส่งมาและยังไม่ถอน (รวมที่ยังไม่ถึงเวลาหรือหมดเวลาแล้ว)                                                                                                                 |
 | PUT    | `/announcements/{id}`         | เก็บเมื่อ `version` สูงกว่าที่มี (หรือยังไม่มี) และตอบประกาศที่ถืออยู่เสมอ (`200`) `id` ใน body ต้องตรงกับใน path                                                                                                          |
 | DELETE | `/announcements/{id}`         | ถอนประกาศ `204` เสมอ รวมถึง id ที่ไม่มี                                                                                                                                                                      |
@@ -711,7 +749,7 @@ Frontend แสดงเป็นแถบเหนือทุกหน้า �
 
 | Query        | ความหมาย                                                                                                         |
 | ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `entityType` | `InventoryItem`, `Customer`, `Order`, `User`, `ShopSettings`, `Tenant`, `TenantEntitlement` หรือ `OwnerRecovery` (ไม่ใส่ = ทุกประเภท) |
+| `entityType` | `InventoryItem`, `Customer`, `Order`, `User`, `ShopSettings`, `Tenant`, `TenantEntitlement`, `OwnerRecovery` หรือ `SupportSession` (ไม่ใส่ = ทุกประเภท) |
 | `entityId`   | ใช้คู่กับ `entityType` เพื่อดูประวัติของรายการเดียว                                                                        |
 | `page`       | เริ่มที่ 1 (ค่าเริ่มต้น 1)                                                                                               |
 | `pageSize`   | ค่าเริ่มต้น 20 สูงสุด 100 ค่าที่เกินช่วงถูกปรับให้อยู่ในช่วง                                                                      |
@@ -836,9 +874,9 @@ Vite dev server และ nginx ของ frontend ตั้ง proxy ให้ 
 
 ตรวจกับโค้ดเมื่อ 30 พฤศจิกายน 2026
 
-1. **การเข้าใช้ร้านเพื่อช่วยเหลือ (impersonation) ยังไม่ได้ทำ** เลื่อนออกไปเพราะต้องให้เจ้าของโครงการตัดสินใจก่อน: จะทำหรือไม่, ให้ดูอย่างเดียว (ข้อเสนอ) หรือแก้บางอย่างได้,
-   เปิดร้านที่ถูกระงับได้หรือไม่, session นานเท่าไร, ใครใช้ได้ และต้องขอความยินยอมจากร้านหรือไม่
-   ระหว่างนี้ `supportsImpersonation` เป็น `false` และ endpoint ตอบ `501` เจ้าหน้าที่ห้ามขอรหัสผ่านของร้าน และห้ามใช้การกู้บัญชีเจ้าของร้าน (§2) แทน
+1. **การเข้าดูร้านเพื่อช่วยเหลือทำแล้วแบบดูอย่างเดียว** (§2 "ทีมงานผู้ให้บริการเข้าดูร้าน") ปิดไว้เป็นค่าเริ่มต้น
+   ที่ยังไม่มี: การแก้ไขข้อมูลแทนร้าน, การยกเลิกการเข้าดูก่อนหมดเวลา และการเข้าดูร้านที่ถูกระงับ
+   เจ้าหน้าที่ห้ามขอรหัสผ่านของร้าน และห้ามใช้การกู้บัญชีเจ้าของร้าน (§2) แทน
 2. **Receipt PDF** (`GET /api/orders/{id}/receipt`) ยังไม่ได้ทำ ใบเสร็จพิมพ์จากเบราว์เซอร์ (§5)
 3. **รายการที่ยังไม่แบ่งหน้า:** `/api/users`, `/api/inventory/low-stock` และ `/api/customers/{id}/loyalty` คืนทุกรายการ
    ส่วน inventory, customers และ orders แบ่งหน้าแล้วเมื่อส่ง `page` และยังคืน array ทั้งหมดเมื่อไม่ส่ง เพื่อแอปรุ่นเก่า (§1)

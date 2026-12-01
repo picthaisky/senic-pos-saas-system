@@ -27,6 +27,8 @@ services:
       PlatformIntegration__KeyHashes__0: ${PLATFORM_KEY_SHA256:?run deploy/contract-check.mjs}
       PlatformIntegration__EnforceEntitlements: "true"
       OwnerRecovery__PublicUrl: https://pos-contract-check.senic.co.th
+      # On, so that the sign-in link the contract describes is checked and not only its refusal.
+      SupportAccess__Enabled: "true"
     networks:
       stack: { ipv4_address: 172.31.247.20 }
 

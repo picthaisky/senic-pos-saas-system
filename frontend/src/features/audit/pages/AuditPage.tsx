@@ -96,8 +96,12 @@ function formatValue(entityType: AuditEntityType, field: string, value: AuditVal
 
 function Changes({ entry }: { entry: AuditEntry }) {
   // For a new or deleted record the name says it all; the field list would only be noise.
-  // Except a recovery link: why it was asked for is what the shop needs to know.
-  if (entry.action !== 'Updated' && entry.entityType !== 'OwnerRecovery')
+  // Except a recovery link or a support session: why it was asked for is what the shop needs to know.
+  if (
+    entry.action !== 'Updated' &&
+    entry.entityType !== 'OwnerRecovery' &&
+    entry.entityType !== 'SupportSession'
+  )
     return <span className="text-muted">–</span>
   return (
     <ul className="flex flex-col gap-0.5">
