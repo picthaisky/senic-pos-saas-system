@@ -595,3 +595,70 @@ public class EnforcementOnPostgresTests : EnforcementOnTestsBase, IClassFixture<
         items!.Count.Should().BeInRange(1, 10);
     }
 }
+
+/// <summary>Plans enforced, with everything the API logs kept for the test to read.</summary>
+public class LoggedEnforcedApiFactory : EnforcedApiFactory
+{
+    public System.Collections.Concurrent.ConcurrentQueue<(Microsoft.Extensions.Logging.LogLevel Level, string Text)> Lines { get; } = new();
+
+    // The API logs through Serilog, which does not hand its lines to other providers: the one
+    // logger whose lines are read here is put in its place.
+    protected override void ConfigureTestServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) =>
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Microsoft.Extensions.Logging.ILogger<SenicPosSaaS.Application.Services.EntitlementService>>(services, new Logger(Lines));
+
+    private sealed class Logger(System.Collections.Concurrent.ConcurrentQueue<(Microsoft.Extensions.Logging.LogLevel, string)> lines) : Microsoft.Extensions.Logging.ILogger<SenicPosSaaS.Application.Services.EntitlementService>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel level, Microsoft.Extensions.Logging.EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            lines.Enqueue((level, formatter(state, exception)));
+    }
+}
+
+/// <summary>The log line that names a shop the entitlement stopped, for whoever switches enforcement on.</summary>
+public class BlockedTenantLogTests : EntitlementTestsBase, IClassFixture<LoggedEnforcedApiFactory>
+{
+    private readonly LoggedEnforcedApiFactory _logged;
+
+    public BlockedTenantLogTests(LoggedEnforcedApiFactory factory) : base(factory)
+    {
+        _logged = factory;
+    }
+
+    private List<string> BlockedLines(Guid tenantId) =>
+        _logged.Lines.Where(l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning && l.Text.StartsWith($"Blocked tenant {tenantId}:")).Select(l => l.Text).ToList();
+
+    [Fact]
+    public async Task AShopThatIsStopped_IsNamedInTheLog_WithTheReason_OnceForManyTries()
+    {
+        var platform = await Factory.PlatformAsync();
+        var (none, suspended, late, working) = (await platform.CreateTenantAsync(), await platform.CreateTenantAsync(), await platform.CreateTenantAsync(), await platform.CreateTenantAsync());
+        await platform.PutEntitlementAsync(suspended.Id, Entitlement(1, status: "Suspended"));
+        await platform.PutEntitlementAsync(late.Id, Entitlement(1, status: "PastDue", blockAfter: DateTime.UtcNow.AddMinutes(-5)));
+        await platform.PutEntitlementAsync(working.Id, Entitlement(1));
+        var client = await Factory.AnonymousAsync();
+
+        foreach (var tenant in new[] { none, suspended, late, working })
+            for (var i = 0; i < 3; i++)
+                await LoginAsync(client, tenant);
+
+        BlockedLines(none.Id).Should().ContainSingle().Which.Should().Contain("no_entitlement");
+        BlockedLines(suspended.Id).Should().ContainSingle().Which.Should().Contain("status").And.Contain("Suspended");
+        BlockedLines(late.Id).Should().ContainSingle().Which.Should().Contain("past_block_date");
+        BlockedLines(working.Id).Should().BeEmpty();
+        // Nothing about who tried, and no secret.
+        _logged.Lines.Where(l => l.Text.StartsWith("Blocked tenant")).Should().NotContain(l => l.Text.Contains("@") || l.Text.Contains(ApiFactory.Password));
+    }
+
+    [Fact]
+    public async Task AWrongPassword_ForABlockedShop_NamesNothing()
+    {
+        var platform = await Factory.PlatformAsync();
+        var tenant = await platform.CreateTenantAsync();
+
+        await LoginAsync(await Factory.AnonymousAsync(), tenant, "not-the-password");
+
+        // Only someone who belongs to the shop learns that it is blocked, and only then is it logged.
+        BlockedLines(tenant.Id).Should().BeEmpty();
+    }
+}

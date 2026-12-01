@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.DTOs.Subscription;
@@ -15,14 +16,24 @@ public class EntitlementService : IEntitlementService
     private readonly IRepository<InventoryItem> _items;
     private readonly IEntitlementSettings _settings;
     private readonly ITenantLock _lock;
+    private readonly ILogger<EntitlementService> _logger;
+
+    /// <summary>How often one blocked tenant is named in the log: its open pages keep asking.</summary>
+    public static readonly TimeSpan BlockedLogEvery = TimeSpan.FromMinutes(10);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTime> BlockedLogged = new();
+
+    /// <summary>For tests: as if no blocked tenant was reported yet.</summary>
+    public static void ForgetBlockedLog() => BlockedLogged.Clear();
 
     public EntitlementService(
         IRepository<TenantEntitlement> entitlements,
         IRepository<User> users,
         IRepository<InventoryItem> items,
         IEntitlementSettings settings,
-        ITenantLock tenantLock)
+        ITenantLock tenantLock,
+        ILogger<EntitlementService>? logger = null)
     {
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<EntitlementService>.Instance;
         _entitlements = entitlements;
         _users = users;
         _items = items;
@@ -156,9 +167,28 @@ public class EntitlementService : IEntitlementService
     private async Task<TenantEntitlement> RequireWorkingAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         var entitlement = await FindAsync(tenantId, cancellationToken);
-        if (!AllowsWork(entitlement, DateTime.UtcNow))
+        var now = DateTime.UtcNow;
+        if (!AllowsWork(entitlement, now))
+        {
+            LogBlocked(tenantId, entitlement, now);
             throw new ForbiddenException(ErrorCodes.SubscriptionInactive, "The shop's subscription does not allow it to be used at the moment.");
+        }
         return entitlement!;
+    }
+
+    /// <summary>
+    /// Says in the log which tenant was stopped and why, so that after enforcement is switched on
+    /// an operator can list the shops that were blocked. Once per tenant in ten minutes.
+    /// </summary>
+    private void LogBlocked(Guid tenantId, TenantEntitlement? entitlement, DateTime now)
+    {
+        if (BlockedLogged.TryGetValue(tenantId, out var before) && now - before < BlockedLogEvery) return;
+        BlockedLogged[tenantId] = now;
+        var reason = entitlement == null ? "no_entitlement"
+            : entitlement.BlockAfter != null && now >= entitlement.BlockAfter ? "past_block_date"
+            : "status";
+        _logger.LogWarning("Blocked tenant {TenantId}: {Reason} (status {Status}, valid until {ValidUntil:o}, block after {BlockAfter:o})",
+            tenantId, reason, entitlement?.Status.ToString() ?? "none", entitlement?.ValidUntil, entitlement?.BlockAfter);
     }
 
     private async Task<TenantEntitlement?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
