@@ -143,17 +143,34 @@ public class CustomerService : ICustomerService
         var transactions = await _loyalty.FindAsync(t => t.CustomerId == customerId, cancellationToken);
         return transactions
             .OrderByDescending(t => t.CreatedAt)
-            .Select(t => new LoyaltyTransactionDto
-            {
-                Id = t.Id,
-                CustomerId = t.CustomerId,
-                Type = t.Type,
-                Points = t.Points,
-                OrderId = t.OrderId,
-                Description = t.Description,
-                CreatedAt = t.CreatedAt
-            });
+            .Select(MapToDto);
     }
+
+    public async Task<PageDto<LoyaltyTransactionDto>?> GetLoyaltyHistoryPageAsync(Guid customerId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        if (await _repository.GetByIdAsync(customerId, cancellationToken) == null) return null;
+
+        var request = PageRequest.Normalize(page, pageSize);
+        var result = await _repository.GetLoyaltyPageAsync(customerId, request.Skip, request.PageSize, cancellationToken);
+        return new PageDto<LoyaltyTransactionDto>
+        {
+            Items = result.Items.Select(MapToDto).ToList(),
+            Total = result.Total,
+            Page = request.Page,
+            PageSize = request.PageSize
+        };
+    }
+
+    private static LoyaltyTransactionDto MapToDto(LoyaltyTransaction t) => new()
+    {
+        Id = t.Id,
+        CustomerId = t.CustomerId,
+        Type = t.Type,
+        Points = t.Points,
+        OrderId = t.OrderId,
+        Description = t.Description,
+        CreatedAt = t.CreatedAt
+    };
 
     private Task<CustomerDto?> ChangePointsAsync(Guid customerId, LoyaltyTransactionType type, int points, string description, CancellationToken cancellationToken)
     {

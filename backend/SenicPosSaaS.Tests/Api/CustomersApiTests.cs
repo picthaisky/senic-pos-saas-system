@@ -25,6 +25,33 @@ public class CustomersApiTests : IClassFixture<ApiFactory>
         client.PostAsJsonAsync("/api/customers", new { firstName, lastName = "Edit", email, phone, address = "1 Old Road" });
 
     [Fact]
+    public async Task LoyaltyHistory_IsGivenAPageAtATime_NewestFirst_AndStillWholeWithoutAPage()
+    {
+        var owner = await _factory.SignInAsync("owner@a.test");
+        var customer = await ReadAsync(await AddAsync(owner, "Regular"));
+        for (var i = 1; i <= 5; i++)
+            (await owner.PostAsJsonAsync($"/api/customers/{customer.Id}/loyalty/earn", new { points = i, description = $"visit {i}" })).EnsureSuccessStatusCode();
+
+        var first = (await owner.GetFromJsonAsync<SenicPosSaaS.Application.DTOs.PageDto<LoyaltyTransactionDto>>($"/api/customers/{customer.Id}/loyalty?page=1&pageSize=2", ApiFactory.Json))!;
+        var last = (await owner.GetFromJsonAsync<SenicPosSaaS.Application.DTOs.PageDto<LoyaltyTransactionDto>>($"/api/customers/{customer.Id}/loyalty?page=3&pageSize=2", ApiFactory.Json))!;
+        var whole = (await owner.GetFromJsonAsync<List<LoyaltyTransactionDto>>($"/api/customers/{customer.Id}/loyalty", ApiFactory.Json))!;
+
+        (first.Total, first.Page, first.PageSize).Should().Be((5, 1, 2));
+        first.Items.Select(t => t.Points).Should().Equal(5, 4);
+        last.Items.Select(t => t.Points).Should().Equal(1);
+        whole.Select(t => t.Points).Should().Equal(5, 4, 3, 2, 1);
+
+        // Out of range is an empty page, and a page size beyond the maximum is brought down to it.
+        var beyond = (await owner.GetFromJsonAsync<SenicPosSaaS.Application.DTOs.PageDto<LoyaltyTransactionDto>>($"/api/customers/{customer.Id}/loyalty?page=9&pageSize=100000", ApiFactory.Json))!;
+        (beyond.Items.Count, beyond.Total, beyond.PageSize).Should().Be((0, 5, 200));
+        (await owner.GetAsync($"/api/customers/{Guid.NewGuid()}/loyalty?page=1")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Another shop's customer is not found, paged or not.
+        var other = await _factory.SignInAsync("owner@b.test");
+        (await other.GetAsync($"/api/customers/{customer.Id}/loyalty?page=1")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Update_ChangesWhatIsSent_AndLeavesTheRestAlone()
     {
         var owner = await _factory.SignInAsync("owner@a.test");

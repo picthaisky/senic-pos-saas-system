@@ -6,7 +6,7 @@ import { errorMessage, getStatus } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDateTime, formatNumber } from '@/lib/format'
 import { toast } from '@/stores/toast'
-import { useChangePoints, useLoyaltyHistory } from '../api'
+import { LOYALTY_MAX, LOYALTY_PAGE, useChangePoints, useLoyaltyHistory } from '../api'
 import type { Customer, LoyaltyTransaction } from '../types'
 
 type PointsAction = 'earn' | 'redeem'
@@ -28,7 +28,10 @@ const FROM_BILL = {
 
 export function CustomerDetail({ customer }: { customer: Customer }) {
   const { t } = useTranslation()
-  const history = useLoyaltyHistory(customer.id)
+  const [shown, setShown] = useState(LOYALTY_PAGE)
+  const history = useLoyaltyHistory(customer.id, shown)
+  const entries = history.data?.items ?? []
+  const total = history.data?.total ?? 0
   const [action, setAction] = useState<PointsAction | null>(null)
 
   return (
@@ -69,11 +72,11 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
           <h3 className="mb-2 font-semibold">{t('customers.history')}</h3>
           {history.isPending ? (
             <Spinner className="mx-auto my-4" />
-          ) : !history.data?.length ? (
+          ) : entries.length === 0 ? (
             <p className="py-4 text-center text-sm text-muted">{t('customers.noHistory')}</p>
           ) : (
             <ul className="divide-y divide-border">
-              {history.data.map((entry) => (
+              {entries.map((entry) => (
                 <li key={entry.id} className="py-2">
                   <div className="flex items-baseline justify-between gap-2">
                     <span
@@ -96,6 +99,26 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
                 </li>
               ))}
             </ul>
+          )}
+          {total > entries.length && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+              <span>
+                {t('customers.historyShown', {
+                  shown: formatNumber(entries.length),
+                  total: formatNumber(total),
+                })}
+              </span>
+              {shown < LOYALTY_MAX && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={history.isFetching}
+                  onClick={() => setShown((n) => Math.min(LOYALTY_MAX, n + LOYALTY_PAGE))}
+                >
+                  {t('customers.historyMore')}
+                </Button>
+              )}
+            </div>
           )}
         </section>
       </div>

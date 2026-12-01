@@ -100,11 +100,26 @@ public class CustomersController : TenantControllerBase
         return NoContent();
     }
 
+    /// <summary>
+    /// The customer's points history, newest first. With <paramref name="page"/> the answer is one
+    /// page (<see cref="PageDto{T}"/>); without it, the whole history as an array, which is kept
+    /// for clients written before paging and will be removed.
+    /// </summary>
     [HttpGet("{id:guid}/loyalty")]
-    [ProducesResponseType(typeof(IEnumerable<LoyaltyTransactionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PageDto<LoyaltyTransactionDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IEnumerable<LoyaltyTransactionDto>>> GetLoyaltyHistory(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetLoyaltyHistory(
+        Guid id,
+        [FromQuery] int? page = null,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
+        if (page != null)
+        {
+            var paged = await _customerService.GetLoyaltyHistoryPageAsync(id, page.Value, pageSize, cancellationToken);
+            return paged == null ? NotFound() : Ok(paged);
+        }
+
         var history = await _customerService.GetLoyaltyHistoryAsync(id, cancellationToken);
         if (history == null)
             return NotFound();

@@ -16,5 +16,8 @@ public interface ICustomerRepository : IRepository<Customer>
     /// </summary>
     Task<PagedList<Customer>> SearchPageAsync(Guid tenantId, string? search, SortSpec? sort, int skip, int take, CancellationToken cancellationToken = default);
 
+    /// <summary>One page of a customer's points history, newest first, read from the database a page at a time.</summary>
+    Task<PagedList<LoyaltyTransaction>> GetLoyaltyPageAsync(Guid customerId, int skip, int take, CancellationToken cancellationToken = default);
+
     Task<Customer?> GetByEmailAsync(string email, Guid tenantId, CancellationToken cancellationToken = default);
 }

@@ -158,6 +158,8 @@
     "notEnoughPoints": "Not enough points",
     "history": "Points history",
     "noHistory": "No transactions yet",
+    "historyShown": "The latest {{shown}} of {{total}}",
+    "historyMore": "Show more",
     "editCustomer": "Edit customer",
     "editNamed": "Edit {{name}}",
     "address": "Address",
@@ -496,6 +498,8 @@
   },
   "receipt": {
     "print": "Print receipt",
+    "pdf": "Save as PDF",
+    "pdfFailed": "The receipt file could not be made. Try again.",
     "title": "Receipt",
     "cancelled": "*** CANCELLED ***",
     "phone": "Tel. {{phone}}",

@@ -4,6 +4,7 @@ using SenicPosSaaS.API.Auth;
 using SenicPosSaaS.Application.DTOs;
 using SenicPosSaaS.Application.DTOs.Order;
 using SenicPosSaaS.Application.Interfaces;
+using SenicPosSaaS.Application.Services;
 using SenicPosSaaS.Domain.Common;
 using SenicPosSaaS.Domain.Enums;
 
@@ -72,6 +73,33 @@ public class OrdersController : TenantControllerBase
             return NotFound();
 
         return Ok(order);
+    }
+
+    /// <summary>
+    /// The bill's receipt as a PDF, in Thai, as the web app prints it: a receipt, not a tax
+    /// invoice. The shop's name and address are the settings as they are now. For every role
+    /// that can see the bill; the tenant is the caller's, so another shop's bill is not found.
+    /// </summary>
+    [HttpGet("{id:guid}/receipt")]
+    [Produces("application/pdf")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetReceipt(
+        Guid id,
+        [FromServices] IShopSettingsService settings,
+        [FromServices] IReceiptPdf receipt,
+        CancellationToken cancellationToken)
+    {
+        var order = await _orderService.GetOrderByIdAsync(id, cancellationToken);
+        if (order == null)
+            return NotFound();
+
+        var shop = await settings.GetAsync(TenantId, cancellationToken);
+        var pdf = receipt.Build(order, shop, _businessTimeZone);
+        // Shown in the browser, and named after the bill when saved.
+        Response.Headers.ContentDisposition = new System.Net.Mime.ContentDisposition { Inline = true, FileName = $"receipt-{order.OrderNumber}.pdf" }.ToString();
+        Response.Headers.CacheControl = "private, no-store";
+        return File(pdf, "application/pdf");
     }
 
     /// <summary>
