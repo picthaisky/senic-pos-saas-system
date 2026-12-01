@@ -30,4 +30,7 @@ public interface ICustomerService
 
     /// <summary>Newest first. Null when the customer does not exist.</summary>
     Task<IEnumerable<LoyaltyTransactionDto>?> GetLoyaltyHistoryAsync(Guid customerId, CancellationToken cancellationToken = default);
+
+    /// <summary>One page of the history, newest first. Null when the customer does not exist.</summary>
+    Task<PageDto<LoyaltyTransactionDto>?> GetLoyaltyHistoryPageAsync(Guid customerId, int page, int pageSize, CancellationToken cancellationToken = default);
 }

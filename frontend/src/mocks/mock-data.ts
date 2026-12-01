@@ -920,12 +920,16 @@ export const dataRoutes: MockRoute[] = [
   [
     'GET',
     '/customers/:id/loyalty',
-    ({ params }) => ({
-      status: 200,
-      data: loyalty
+    ({ params, query }) => {
+      const all = loyalty
         .filter((entry) => entry.customerId === params.id)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    }),
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      // The whole history as an array without `page`, as the API still answers older clients.
+      if (!query.page) return { status: 200, data: all }
+      const [page, pageSize] = [Number(query.page), Number(query.pageSize ?? 20)]
+      const items = all.slice((page - 1) * pageSize, page * pageSize)
+      return { status: 200, data: { items, total: all.length, page, pageSize } }
+    },
   ],
   [
     'POST',

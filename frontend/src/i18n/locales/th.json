@@ -157,6 +157,8 @@
     "notEnoughPoints": "แต้มไม่พอ",
     "history": "ประวัติแต้ม",
     "noHistory": "ยังไม่มีรายการ",
+    "historyShown": "{{shown}} รายการล่าสุด จากทั้งหมด {{total}}",
+    "historyMore": "แสดงเพิ่ม",
     "editCustomer": "แก้ไขลูกค้า",
     "editNamed": "แก้ไข {{name}}",
     "address": "ที่อยู่",

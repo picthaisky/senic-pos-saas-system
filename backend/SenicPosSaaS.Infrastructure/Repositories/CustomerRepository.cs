@@ -43,6 +43,14 @@ public class CustomerRepository : Repository<Customer>, ICustomerRepository
         return new PagedList<Customer>(items, total);
     }
 
+    public async Task<PagedList<LoyaltyTransaction>> GetLoyaltyPageAsync(Guid customerId, int skip, int take, CancellationToken cancellationToken = default)
+    {
+        var query = _context.Set<LoyaltyTransaction>().AsNoTracking().Where(t => t.CustomerId == customerId);
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query.OrderByDescending(t => t.CreatedAt).ThenBy(t => t.Id).Skip(skip).Take(take).ToListAsync(cancellationToken);
+        return new PagedList<LoyaltyTransaction>(items, total);
+    }
+
     private IQueryable<Customer> Filter(Guid tenantId, string? search)
     {
         var query = _dbSet.Where(c => c.TenantId == tenantId && c.IsActive);

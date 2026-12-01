@@ -27,8 +27,11 @@ export const customersApi = {
 
   remove: (id: string) => api.delete<void>(`/customers/${id}`),
 
-  loyaltyHistory: (id: string) =>
-    api.get<LoyaltyTransaction[]>(`/customers/${id}/loyalty`).then((r) => r.data),
+  /** The newest `pageSize` entries of the history, and how many there are in all. */
+  loyaltyHistory: (id: string, pageSize: number) =>
+    api
+      .get<Page<LoyaltyTransaction>>(`/customers/${id}/loyalty`, { params: { page: 1, pageSize } })
+      .then((r) => r.data),
 
   /** `kind` picks POST /loyalty/earn or /loyalty/redeem; redeem rejects with 409 if short. */
   changePoints: (id: string, kind: 'earn' | 'redeem', request: LoyaltyRequest) =>
@@ -49,10 +52,17 @@ export function useCustomersPage(search: string | undefined, query: PageQuery) {
   })
 }
 
-export function useLoyaltyHistory(customerId: string) {
+/** How many entries of a history are shown at first, and added by "show more". */
+export const LOYALTY_PAGE = 50
+/** The most the API gives in one answer (PageRequest.MaxPageSize). */
+export const LOYALTY_MAX = 200
+
+/** The newest `shown` entries. Asking for more keeps the ones on screen while the rest loads. */
+export function useLoyaltyHistory(customerId: string, shown: number = LOYALTY_PAGE) {
   return useQuery({
-    queryKey: [...CUSTOMERS_KEY, 'loyalty', customerId],
-    queryFn: () => customersApi.loyaltyHistory(customerId),
+    queryKey: [...CUSTOMERS_KEY, 'loyalty', customerId, shown],
+    queryFn: () => customersApi.loyaltyHistory(customerId, shown),
+    placeholderData: keepPreviousData,
   })
 }
 
