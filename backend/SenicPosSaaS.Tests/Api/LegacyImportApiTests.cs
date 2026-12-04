@@ -15,7 +15,14 @@ namespace SenicPosSaaS.Tests.Api;
 /// <summary>Rows of the old Subscriptions table, which nothing in the API can write any more.</summary>
 public static class OldSubscriptions
 {
+    /// <summary>The instant the tests of the legacy block set the API's clock to.</summary>
+    public static readonly DateTime Today = new(2026, 12, 5, 3, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>A paid period that is still running at <see cref="Today"/>.</summary>
     public static readonly DateTime EndDate = new(2027, 6, 30, 17, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>A paid period long over at <see cref="Today"/>: nobody renewed it, and the shop works.</summary>
+    public static readonly DateTime LongOver = new(2025, 1, 31, 17, 0, 0, DateTimeKind.Utc);
 
     public static Task AddOldSubscriptionAsync(this ApiFactory factory, Guid tenantId, SubscriptionPlan plan = SubscriptionPlan.Pro,
         SubscriptionStatus status = SubscriptionStatus.Active, DateTime? endDate = null, decimal monthlyFee = 599m) =>
@@ -35,14 +42,26 @@ public static class OldSubscriptions
 /// What the tenants platform reads to import this product's tenants as they are today
 /// (listLegacyPlans, and the legacy block of TenantState): the plans the product sold on its own,
 /// and each shop's row of the old Subscriptions table. Reading it changes nothing.
+/// The API's clock stands at <see cref="OldSubscriptions.Today"/> unless a test moves it: what
+/// the block says of an end date depends on whether the date has passed.
 /// </summary>
-public class LegacyImportApiTests : IClassFixture<ApiFactory>
+public class LegacyImportApiTests : IClassFixture<ApiFactory>, IDisposable
 {
+    /// <summary>The smallest step the platform and PostgreSQL keep.</summary>
+    private static readonly TimeSpan Microsecond = TimeSpan.FromTicks(10);
+
     private readonly ApiFactory _factory;
 
     public LegacyImportApiTests(ApiFactory factory)
     {
         _factory = factory;
+        _factory.Clock.UtcNow = OldSubscriptions.Today;
+    }
+
+    public void Dispose()
+    {
+        _factory.Clock.UtcNow = null;
+        GC.SuppressFinalize(this);
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK)
@@ -132,19 +151,102 @@ public class LegacyImportApiTests : IClassFixture<ApiFactory>
             .Should().BeTrue("the product lets every shop work today, whatever its old row says");
     }
 
-    [Fact]
-    public async Task AnActiveSubscriptionPastItsEndDate_IsStillActive_WithItsDateAsItIs()
+    [Theory]
+    [InlineData(SubscriptionStatus.Active)]
+    [InlineData(SubscriptionStatus.Inactive)]
+    [InlineData(SubscriptionStatus.Suspended)]
+    [InlineData(SubscriptionStatus.Cancelled)]
+    [InlineData(SubscriptionStatus.Expired)]
+    [InlineData((SubscriptionStatus)9)] // a value written by hand
+    public async Task AShopWhoseEndDateHasPassed_IsStillActive_AndHasNoEndDate_WhateverItsOldStatus(SubscriptionStatus old)
     {
-        // The old product never stopped a shop on a date: the row stays Active, the shop works,
-        // and the date is reported as it is. The importer must not turn it into a block: see
-        // PrePlatformShopsEnforcedPostgresTests for such a shop with plans enforced.
-        var ended = new DateTime(2025, 1, 31, 17, 0, 0, DateTimeKind.Utc);
-        var tenant = await ShopWithOldSubscriptionAsync(status: SubscriptionStatus.Active, endDate: ended);
+        // The old product never stopped a shop on a date, and nothing reads the date today: the
+        // shop works. The platform keeps every end date it is given and imports a working shop
+        // whose date has passed as lapsed, so the block says what is true of the shop: no end.
+        // See PrePlatformShopsEnforcedPostgresTests for such a shop with plans enforced.
+        var tenant = await ShopWithOldSubscriptionAsync(SubscriptionPlan.Pro, old, OldSubscriptions.LongOver, monthlyFee: 450m);
 
         var legacy = await LegacyOfAsync(tenant.Id);
 
-        legacy!.Status.Should().Be(EntitlementStatus.Active);
-        legacy.ValidUntil.Should().Be(ended);
+        legacy.Should().BeEquivalentTo(new LegacySubscriptionDto
+        {
+            PlanCode = "pro", Status = EntitlementStatus.Active, ValidUntil = null, BillingCycle = LegacyBillingCycle.Monthly, Price = 450m
+        });
+        (await (await _factory.PlatformAsync()).GetStringAsync($"{V1}/tenants/{tenant.Id}"))
+            .Should().Contain("\"status\":\"Active\",\"validUntil\":null", "the field is there, empty: no end, not an unknown one");
+    }
+
+    [Theory]
+    // how long after the end date the platform asks -> is the date still reported
+    [InlineData(-10, true)]  // a microsecond before it
+    [InlineData(0, false)]   // at the instant itself: the platform takes until <= now as lapsed
+    [InlineData(10, false)]  // a microsecond after it
+    public async Task TheEndDateIsReported_UntilTheInstantItIsReached_InTheTenantAndInTheList(long ticksAfterTheEnd, bool reported)
+    {
+        var tenant = await ShopWithOldSubscriptionAsync();
+        var platform = await _factory.PlatformAsync();
+        _factory.Clock.UtcNow = OldSubscriptions.EndDate.AddTicks(ticksAfterTheEnd);
+
+        var one = await LegacyOfAsync(tenant.Id);
+        var listed = (await ReadAsync<PageDto<TenantStateDto>>(await platform.GetAsync($"{V1}/tenants?pageSize=200")))
+            .Items.Single(t => t.TenantId == tenant.Id).Legacy;
+        var upserted = (await ReadAsync<TenantStateDto>(await platform.PutAsJsonAsync($"{V1}/tenants/{tenant.Id}", new { name = "Platform Shop" }))).Legacy;
+
+        foreach (var legacy in new[] { one, listed, upserted })
+        {
+            legacy!.Status.Should().Be(EntitlementStatus.Active, "the shop works before and after its date");
+            legacy.ValidUntil.Should().Be(reported ? OldSubscriptions.EndDate : null);
+        }
+    }
+
+    [Fact]
+    public async Task TheSameShop_LosesItsEndDateAsTheClockPassesIt_AndNothingIsWritten()
+    {
+        var ends = OldSubscriptions.Today.AddHours(1);
+        var tenant = await ShopWithOldSubscriptionAsync(endDate: ends);
+
+        (await LegacyOfAsync(tenant.Id))!.ValidUntil.Should().Be(ends);
+        _factory.Clock.UtcNow = ends - Microsecond;
+        (await LegacyOfAsync(tenant.Id))!.ValidUntil.Should().Be(ends);
+        _factory.Clock.UtcNow = ends;
+        (await LegacyOfAsync(tenant.Id))!.ValidUntil.Should().BeNull();
+        _factory.Clock.UtcNow = ends.AddYears(3);
+        (await LegacyOfAsync(tenant.Id))!.ValidUntil.Should().BeNull();
+
+        // The row is only read: the date it holds is the one it held.
+        await _factory.WithDbAsync(async db =>
+        {
+            var row = await db.Subscriptions.AsNoTracking().SingleAsync(s => s.TenantId == tenant.Id);
+            (row.EndDate, row.UpdatedAt).Should().Be((ends, (DateTime?)null));
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheBlockIsDecidedByTheOldRowAndTheClockOnly_WhateverEntitlementThePlatformSends(bool dateHasPassed)
+    {
+        // The block is what the shop had before the platform. An entitlement the platform pushes
+        // (another end date, a block date, a status that stops the shop) never shows in it: not
+        // its dates, and not its status either.
+        var platform = await _factory.PlatformAsync();
+        var endDate = dateHasPassed ? OldSubscriptions.LongOver : OldSubscriptions.EndDate;
+        var tenant = await ShopWithOldSubscriptionAsync(SubscriptionPlan.Basic, SubscriptionStatus.Active, endDate, monthlyFee: 299m);
+        var expected = new LegacySubscriptionDto
+        {
+            PlanCode = "basic", Status = EntitlementStatus.Active, ValidUntil = dateHasPassed ? null : endDate, BillingCycle = LegacyBillingCycle.Monthly, Price = 299m
+        };
+        (await LegacyOfAsync(tenant.Id)).Should().BeEquivalentTo(expected, "before the platform sent anything");
+
+        var pushedEnd = OldSubscriptions.Today.AddDays(45);
+        await platform.PutEntitlementAsync(tenant.Id, Entitlement(1, validUntil: pushedEnd, blockAfter: pushedEnd.AddDays(7)));
+        (await LegacyOfAsync(tenant.Id)).Should().BeEquivalentTo(expected, "a running entitlement with dates of its own");
+
+        await platform.PutEntitlementAsync(tenant.Id, Entitlement(2, status: "Expired", validUntil: OldSubscriptions.Today.AddDays(-40), blockAfter: OldSubscriptions.Today.AddDays(-33)));
+        (await LegacyOfAsync(tenant.Id)).Should().BeEquivalentTo(expected, "an entitlement that stops the shop");
+
+        await platform.PutEntitlementAsync(tenant.Id, Entitlement(3, status: "Suspended", validUntil: pushedEnd));
+        (await LegacyOfAsync(tenant.Id)).Should().BeEquivalentTo(expected, "a suspension by the platform");
     }
 
     [Theory]
@@ -308,5 +410,34 @@ public class LegacyImportEnforcedTests : EntitlementTestsBase, IClassFixture<Enf
         current.PlanCode.Should().Be("basic");
         current.Limits.Values.Should().OnlyContain(limit => limit == -1);
         current.Features.Should().BeEquivalentTo(AllFeatures);
+    }
+
+    [Theory]
+    [InlineData(-3)]   // within the platform's grace days: it would have been PastDue, then Expired
+    [InlineData(-700)] // long over: it would have been Expired at once
+    public async Task AShopWhoseOldEndDateHasPassed_IsImportedWithoutAnEnd_AndWorks_OncePlansAreEnforced(int endedDaysAgo)
+    {
+        // The real clock here: the owner signs in. The shop works today, so its block has no end
+        // date, and the platform lets such a shop run until the date its operator chooses. Had
+        // the block carried the old date, the platform would have kept it and sent the shop a
+        // lapsed entitlement: the second half shows what that one does to it.
+        var platform = await Factory.PlatformAsync();
+        var tenant = await platform.CreateTenantAsync();
+        var ended = DateTime.UtcNow.AddDays(endedDaysAgo);
+        await Factory.AddOldSubscriptionAsync(tenant.Id, SubscriptionPlan.Pro, SubscriptionStatus.Active, ended);
+
+        var legacy = (await platform.GetFromJsonAsync<TenantStateDto>($"{V1}/tenants/{tenant.Id}", ApiFactory.Json))!.Legacy!;
+        legacy.Status.Should().Be(EntitlementStatus.Active);
+        legacy.ValidUntil.Should().BeNull("the date has passed and the shop works");
+
+        var openEnd = DateTime.UtcNow.AddDays(40);
+        await platform.PutEntitlementAsync(tenant.Id, Entitlement(1, legacy.Status.ToString(), validUntil: legacy.ValidUntil ?? openEnd, blockAfter: openEnd.AddDays(7)));
+        var owner = await OwnerAsync(tenant);
+        (await owner.PostAsync("/api/auth/refresh", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await owner.PostAsJsonAsync("/api/users", NewUser())).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // What the old date would have become at the platform: Expired, with that date as its end.
+        await platform.PutEntitlementAsync(tenant.Id, Entitlement(2, "Expired", validUntil: ended, blockAfter: ended));
+        (await owner.PostAsync("/api/auth/refresh", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

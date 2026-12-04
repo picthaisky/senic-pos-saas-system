@@ -649,7 +649,7 @@ Frontend ซ่อนปุ่มและเมนูของ feature ที�
 
 ### Integration API สำหรับ senic-tenants-platform ✅
 
-สัญญาอยู่ที่ `senic-tenants-platform/contracts/product-integration.v1.yaml` และกฎการเข้าถึงที่ `docs/integration-security.md` ของ repo นั้น
+สัญญาอยู่ที่ `senic-tenants-platform/contracts/product-integration.v1.yaml` (สำเนาใน repo นี้ที่ `contracts/` คือรุ่น 1.2.0 และ `/capabilities` ตอบ `contractVersion` = `1.2`) และกฎการเข้าถึงที่ `docs/integration-security.md` ของ repo นั้น
 Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อยู่ใน Swagger และไม่ใช้ JWT
 
 | Method | Path                          | คำอธิบาย                                                                                                                                                                                                 |
@@ -688,6 +688,7 @@ Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อย�
 - `recoveryUrl` มีอยู่ในคำตอบนี้ครั้งเดียว POS ไม่เก็บและไม่แสดงซ้ำ `requestId` ที่เคยใช้แล้ว (ร้านใดก็ตาม) ได้ `409` `recovery_already_requested` เสมอ
   ถ้าคำตอบหาย ให้ขอใหม่ด้วย `requestId` ใหม่ ซึ่งยกเลิกลิงก์เดิมด้วย ห้ามเขียน `recoveryUrl` ลง log
 - `400` `invalid_request`, `404` `tenant_not_found`, `404` `owner_not_found` (ไม่ใช่ Owner ที่ใช้งานอยู่ของร้านนี้), `503` `recovery_not_configured` (ไม่ได้ตั้ง `OwnerRecovery:PublicUrl` หรือตั้งผิด และไม่มีลิงก์ถูกสร้าง)
+  สัญญา 1.2.0 ให้ product ตอบ `409` `platform_write_busy` ที่นี่ได้ POS ไม่เคยตอบ: คำขอของ Owner คนเดียวกันรอกันด้วย lock ไม่มีการลองใหม่ที่หมดรอบ
 - บันทึก `X-Platform-Actor` และเหตุผลลง audit log ของร้าน พฤติกรรมของลิงก์อยู่ใน §2
 
 ### การนำเข้าแพ็กเกจเดิม (legacy import) ✅
@@ -701,11 +702,14 @@ Platform สร้างแพ็กเกจของตัวเองจา�
   แปลงแบบเดียวกับที่ migration สร้าง entitlement `version` 0 จากแถวเดียวกัน:
   `planCode` จาก `Plan` (Basic → `basic`, Pro → `pro`, อื่น ๆ → `enterprise`),
   `status` = `Active` เสมอ ไม่ว่า `Status` เดิมเป็นอะไร (ก่อนมี platform ไม่มีโค้ดใดหยุดร้านตาม `Status`: login ดูแค่ผู้ใช้ และ `SubscriptionService` เดิมเขียนแต่ `Active` ทุกร้านที่มีแถวจึงทำงานอยู่วันนี้),
-  `validUntil` = `EndDate`, `billingCycle` = `Monthly`, `price` = `MonthlyFee` ของร้าน (ไม่ใช่ราคาตั้ง)
-- **`validUntil` ที่เลยมาแล้ว** พบได้บ่อยในร้านที่ยังทำงานอยู่ เพราะของเดิมไม่เคยหยุดร้านตามวันที่และไม่มีการต่ออายุอัตโนมัติ
-  ผู้นำเข้าต้องไม่ใช้วันที่ที่เลยแล้วเป็นเหตุให้หยุดร้าน (เช่น `blockAfter` = `validUntil` + grace ที่อยู่ในอดีต หรือย้ายเป็น Expired ทันที) ไม่เช่นนั้นร้านจะถูกหยุดทันทีที่เปิด `EnforceEntitlements`
+  `validUntil` = `EndDate` เฉพาะเมื่อยังไม่ถึง ถ้าถึงหรือเลยแล้วเป็น `null` (ด้านล่าง), `billingCycle` = `Monthly`, `price` = `MonthlyFee` ของร้าน (ไม่ใช่ราคาตั้ง)
+- **`EndDate` ที่เลยมาแล้ว** พบได้บ่อยในร้านที่ยังทำงานอยู่ เพราะของเดิมไม่เคยหยุดร้านตามวันที่และไม่มีการต่ออายุอัตโนมัติ และวันนี้ก็ไม่มีโค้ดใดอ่าน `EndDate` เพื่อหยุดร้าน ทั้งตอนปิดและเปิด `EnforceEntitlements`
+  (entitlement `version` 0 ของร้านเป็น `Active` และไม่มี `blockAfter`) ร้านแบบนี้จึงรายงาน `status` = `Active` และ `validUntil` = `null` คือ "ทำงานอยู่ ไม่มีวันสิ้นสุด"
+  เพราะ platform เก็บวันสิ้นสุดที่ได้รับไว้เสมอ และนำเข้าร้านที่วันสิ้นสุดถึงแล้ว (`validUntil` <= เวลาของ platform ตัดที่ไมโครวินาที) เป็นร้านที่หมดอายุ (Expired หรือ PastDue ในช่วง grace) ส่วนร้านที่ไม่มีวันสิ้นสุดจะทำงานต่อถึงวันที่ผู้ดูแล platform เลือก (open-end date)
+  POS ตัดวันที่ที่ไมโครวินาทีแบบเดียวกันและรายงานเฉพาะเมื่อ `EndDate` > เวลาปัจจุบัน ณ วินาทีที่ถึง `EndDate` พอดีคำตอบจึงเป็น `null` แล้ว ร้านที่วันสิ้นสุดยังไม่ถึงรายงานวันที่ตามเดิม
+  ไม่มีค่าใดของแถวเดิมที่แปลว่าร้านหยุดทำงาน `legacy` ของ POS จึงไม่เคยเป็น `Suspended`, `Cancelled` หรือ `Expired`
 - **`legacy` = `null`** ไม่ได้แปลว่าร้านหยุดทำงาน ร้านที่มีอยู่ก่อน platform ถือ entitlement `version` 0 แพ็กเกจ `no-plan` อยู่แล้ว (ด้านบน) ถ้า platform ไม่ส่งอะไรให้ ร้านนั้นก็ทำงานต่อได้
-- `legacy` ไม่เปลี่ยนตาม entitlement ที่ platform ส่งมา เป็นข้อมูลของร้านก่อนมี platform เสมอ
+- `legacy` ไม่เปลี่ยนตาม entitlement ที่ platform ส่งมา เป็นข้อมูลของร้านก่อนมี platform เสมอ สิ่งที่กำหนดมีแค่แถวเดิมกับเวลาปัจจุบัน (`validUntil` กลายเป็น `null` เองเมื่อถึง `EndDate` โดยไม่มีอะไรถูกเขียน)
 
 ```jsonc
 // GET /internal/platform/v1/tenants/{id}  (field อื่นของร้านละไว้)
@@ -713,7 +717,7 @@ Platform สร้างแพ็กเกจของตัวเองจา�
   "legacy": {
     "planCode": "pro",
     "status": "Active", // Trial | Active | PastDue | Suspended | Cancelled | Expired
-    "validUntil": "2027-06-30T17:00:00Z", // EndDate
+    "validUntil": "2027-06-30T17:00:00Z", // EndDate ที่ยังไม่ถึง, null เมื่อถึงหรือเลยแล้ว (ร้านยังทำงานอยู่ ไม่มีวันสิ้นสุด)
     "billingCycle": "Monthly",
     "price": 599.0, // MonthlyFee
   }, // null = ไม่มีแถวในตาราง Subscriptions

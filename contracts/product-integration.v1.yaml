@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Senic Product Integration API
-  version: 1.1.0
+  version: 1.2.0
   description: |
     The API every Senic product (Billing Next, POS SaaS, ...) exposes so that
     senic-tenants-platform can manage its tenants. The platform is always the
@@ -11,7 +11,10 @@ info:
     Versions. `info.version` is this file's own version: 1.1.0 adds to
     1.0.0 and takes nothing away (`TenantState.loginCode`, owner recovery,
     and the limits, errors and status codes below written down as the
-    products really answer). A product names the contract it implements in
+    products really answer). 1.2.0 adds to 1.1.0 one answer a product may
+    give: 409 `platform_write_busy` on createOwnerRecovery, as upsertTenant
+    and putEntitlement already had it. A product names the contract it
+    implements in
     `Capabilities.contractVersion` as `major.minor`. The platform accepts
     every `1.x` and refuses any other major version; it uses an optional
     operation only when the product's capability flag for it is true.
@@ -27,7 +30,8 @@ info:
       without an owner), `tenant_not_found` (404), `no_active_user` (404,
       impersonation of a tenant with nobody to sign in as), `owner_not_found`
       (404, owner recovery), `owner_login_taken` and `tax_id_taken` (409,
-      upsert), `platform_write_busy` (409, retry later),
+      upsert), `platform_write_busy` (409, retry later; upsert,
+      entitlement, owner recovery),
       `recovery_already_requested` (409, owner recovery),
       `impersonation_not_supported` (501), `recovery_not_configured` (503).
     * A 404 WITHOUT a body comes from the product's access checks (wrong
@@ -302,6 +306,13 @@ paths:
         answer is lost, the platform asks again with a new `requestId`,
         which also cancels the link nobody received.
 
+        A product that cannot finish the write now (its own retries ran
+        out against another write for the tenant) answers 409
+        `platform_write_busy`. Then nothing was made and the `requestId`
+        was not used up: the same one may be sent again, and so may a new
+        one. The platform tells its operator to ask again; it never takes
+        this answer for `recovery_already_requested`.
+
         Neither side writes `recoveryUrl` to a log, an audit row or a
         database. The product records who asked (`X-Platform-Actor`) and
         the reason in the tenant's own audit log, and answers with
@@ -334,8 +345,12 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "409":
-          description: "`recovery_already_requested`: this `requestId` was used before. Nothing is made; send a new one."
-          x-codes: [recovery_already_requested]
+          description: |
+            `recovery_already_requested`: this `requestId` was used before. Nothing is made; send a new one.
+            `platform_write_busy`: another write for this tenant is in progress and the product
+            gave up waiting. Nothing is made, no link exists, and the `requestId` is not used up:
+            the same request may be sent again.
+          x-codes: [recovery_already_requested, platform_write_busy]
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }

@@ -34,7 +34,7 @@ public class PlatformGateTests : IClassFixture<ApiFactory>
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("product").GetString().Should().Be("pos");
-        body.GetProperty("contractVersion").GetString().Should().Be("1.0");
+        body.GetProperty("contractVersion").GetString().Should().Be("1.2");
         body.GetProperty("ownerLoginField").GetString().Should().Be("email");
         body.GetProperty("supportsImpersonation").GetBoolean().Should().BeFalse();
         body.GetProperty("limitKeys").EnumerateArray().Select(k => k.GetProperty("key").GetString())

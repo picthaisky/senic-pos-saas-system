@@ -64,6 +64,7 @@ public class PlatformTenantService : IPlatformTenantService
     private readonly IPasswordHasher _passwordHasher;
     private readonly IEntitlementService _usage;
     private readonly ILoginCodeGenerator _loginCodes;
+    private readonly TimeProvider _time;
 
     public PlatformTenantService(
         ITenantRepository tenants,
@@ -74,7 +75,8 @@ public class PlatformTenantService : IPlatformTenantService
         IRepository<AuditLog> auditLogs,
         IPasswordHasher passwordHasher,
         IEntitlementService usage,
-        ILoginCodeGenerator loginCodes)
+        ILoginCodeGenerator loginCodes,
+        TimeProvider time)
     {
         _tenants = tenants;
         _entitlements = entitlements;
@@ -85,6 +87,7 @@ public class PlatformTenantService : IPlatformTenantService
         _passwordHasher = passwordHasher;
         _usage = usage;
         _loginCodes = loginCodes;
+        _time = time;
     }
 
     public async Task<PageDto<TenantStateDto>> ListAsync(int page, int pageSize, CancellationToken cancellationToken = default)
@@ -96,10 +99,12 @@ public class PlatformTenantService : IPlatformTenantService
         // One per tenant at most (unique index on TenantId).
         var legacy = (await _legacySubscriptions.FindAsync(s => ids.Contains(s.TenantId), cancellationToken))
             .ToDictionary(s => s.TenantId);
+        // One instant for the whole page, so no two shops of it are judged at different moments.
+        var now = _time.GetUtcNow().UtcDateTime;
 
         return new PageDto<TenantStateDto>
         {
-            Items = tenants.Select(t => MapToState(t, entitlements.GetValueOrDefault(t.Id), legacy.GetValueOrDefault(t.Id))).ToList(),
+            Items = tenants.Select(t => MapToState(t, entitlements.GetValueOrDefault(t.Id), legacy.GetValueOrDefault(t.Id), now)).ToList(),
             Total = total,
             Page = page,
             PageSize = pageSize
@@ -360,10 +365,10 @@ public class PlatformTenantService : IPlatformTenantService
     {
         var entitlement = await FindEntitlementAsync(tenant.Id, cancellationToken);
         var legacy = (await _legacySubscriptions.FindAsync(s => s.TenantId == tenant.Id, cancellationToken)).FirstOrDefault();
-        return MapToState(tenant, entitlement, legacy);
+        return MapToState(tenant, entitlement, legacy, _time.GetUtcNow().UtcDateTime);
     }
 
-    private static TenantStateDto MapToState(Tenant tenant, TenantEntitlement? entitlement, Subscription? legacy) => new()
+    private static TenantStateDto MapToState(Tenant tenant, TenantEntitlement? entitlement, Subscription? legacy, DateTime utcNow) => new()
     {
         TenantId = tenant.Id,
         LoginCode = LoginCode.Format(tenant.LoginCode),
@@ -373,7 +378,7 @@ public class PlatformTenantService : IPlatformTenantService
         Phone = tenant.Phone,
         Address = tenant.Address,
         CreatedAt = AsUtc(tenant.CreatedAt)!.Value,
-        Legacy = legacy == null ? null : MapToLegacy(legacy),
+        Legacy = legacy == null ? null : MapToLegacy(legacy, utcNow),
         Entitlement = entitlement == null ? null : MapToDto(entitlement)
     };
 
@@ -381,14 +386,15 @@ public class PlatformTenantService : IPlatformTenantService
     /// A row of the old Subscriptions table as the contract's LegacySubscription, read the way the
     /// migrations read it into a version-0 entitlement (<see cref="LegacyCatalog"/>). The old
     /// product billed by the month at MonthlyFee and renewed a month at a time. ValidUntil is
-    /// EndDate as it is, often in the past for a shop that still works: the old product never
-    /// stopped a shop on a date, so a past date is no reason to stop one now.
+    /// EndDate only while it lies ahead of <paramref name="utcNow"/>; one that has passed, as it
+    /// often has for a shop that still works, is no end (<see cref="LegacyCatalog.ValidUntilOf"/>).
+    /// Only the row and the clock decide: never the entitlement, the platform's or the default.
     /// </summary>
-    private static LegacySubscriptionDto MapToLegacy(Subscription subscription) => new()
+    private static LegacySubscriptionDto MapToLegacy(Subscription subscription, DateTime utcNow) => new()
     {
         PlanCode = LegacyCatalog.PlanOf(subscription.Plan).Code,
         Status = LegacyCatalog.StatusOf(subscription.Status),
-        ValidUntil = AsUtc(subscription.EndDate),
+        ValidUntil = LegacyCatalog.ValidUntilOf(subscription.EndDate, utcNow),
         BillingCycle = LegacyBillingCycle.Monthly,
         Price = subscription.MonthlyFee >= 0 ? subscription.MonthlyFee : null
     };

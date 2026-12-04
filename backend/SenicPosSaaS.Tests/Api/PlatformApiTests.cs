@@ -50,7 +50,7 @@ public class PlatformApiTests : IClassFixture<ApiFactory>
         var capabilities = await ReadAsync<JsonElement>(await platform.GetAsync($"{V1}/capabilities"));
 
         capabilities.GetProperty("product").GetString().Should().Be("pos");
-        capabilities.GetProperty("contractVersion").GetString().Should().Be("1.0");
+        capabilities.GetProperty("contractVersion").GetString().Should().Be("1.2");
         capabilities.GetProperty("ownerLoginField").GetString().Should().Be("email");
         // Absent, the platform would take "global" and not show the owner which shop to sign in
         // to, without which nobody can (an email is unique only within its tenant).
