@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Senic Product Integration API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     The API every Senic product (Billing Next, POS SaaS, ...) exposes so that
     senic-tenants-platform can manage its tenants. The platform is always the
@@ -13,8 +13,13 @@ info:
     and the limits, errors and status codes below written down as the
     products really answer). 1.2.0 adds to 1.1.0 one answer a product may
     give: 409 `platform_write_busy` on createOwnerRecovery, as upsertTenant
-    and putEntitlement already had it. A product names the contract it
-    implements in
+    and putEntitlement already had it. 1.3.0 adds to 1.2.0 one answer a
+    product may give: 403 `support_access_not_granted` on
+    createImpersonation, from a product whose tenants must grant support
+    access before a platform admin may sign in. `no_active_user` keeps its
+    meaning, and a product that declares 1.2 or lower, or that asks its
+    tenants for no such grant, answers as before. A product names the
+    contract it implements in
     `Capabilities.contractVersion` as `major.minor`. The platform accepts
     every `1.x` and refuses any other major version; it uses an optional
     operation only when the product's capability flag for it is true.
@@ -28,7 +33,9 @@ info:
       `validation_failed` (400; a product uses either for a body or a query
       it cannot accept), `owner_required` (400, upsert creating a tenant
       without an owner), `tenant_not_found` (404), `no_active_user` (404,
-      impersonation of a tenant with nobody to sign in as), `owner_not_found`
+      impersonation of a tenant with nobody to sign in as),
+      `support_access_not_granted` (403, impersonation of a tenant that has
+      not granted support access; from 1.3), `owner_not_found`
       (404, owner recovery), `owner_login_taken` and `tax_id_taken` (409,
       upsert), `platform_write_busy` (409, retry later; upsert,
       entitlement, owner recovery),
@@ -456,6 +463,17 @@ paths:
         A product without impersonation (POS) answers 501 to every call,
         whatever the body. One with it (Billing) answers a link that works
         until `expiresAt`.
+
+        A product whose tenants decide whether support may sign in
+        (Accounting) answers 403 `support_access_not_granted` while the
+        tenant has given no grant, or its grant has expired or was revoked.
+        It makes no link, and the same call answers the same until the
+        tenant grants access in the product: the platform does not send it
+        again by itself, and does not read it as a fault of the product.
+        Only a product that declares contract 1.3 or higher answers it. A
+        tenant the product does not have is still 404 `tenant_not_found`,
+        whatever its grants; `no_active_user` still says only that the
+        tenant has nobody to sign in as.
       requestBody:
         required: true
         content:
@@ -484,6 +502,12 @@ paths:
                   expiresAt: { type: string, format: date-time, description: In the future. }
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: "`support_access_not_granted`: the product has the tenant and supports impersonation, but the tenant has not granted support access, or its grant has expired or was revoked. No link is made. From 1.3."
+          x-codes: [support_access_not_granted]
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
         "404":
           description: "`tenant_not_found`, or `no_active_user`: the tenant has nobody to sign in as."
           x-codes: [tenant_not_found, no_active_user]

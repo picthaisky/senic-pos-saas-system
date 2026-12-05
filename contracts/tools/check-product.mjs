@@ -12,7 +12,13 @@
 //     field would otherwise pass and be read as "not there"); limit and usage keys stay free;
 //   * `uuid`, `date-time` and `uri` formats are checked;
 //   * an error answer must carry one of the codes its response lists (`x-codes`);
+//   * an answer the contract has only from a later version than the product declares
+//     (`contractVersion`) is an error: 403 `support_access_not_granted` needs 1.3;
 //   * a redirect, and an answer of 4 MB or more, are errors.
+//
+// With --writes, a product that declares 1.3 or higher may refuse to impersonate the tenant made
+// here with 403 `support_access_not_granted` (nobody granted support access to a tenant this new).
+// That passes, and the output says that no sign-in link was checked.
 //
 // Without --writes only reads are made. With --writes a tenant, an entitlement and an announcement
 // are created and they STAY (the contract has no way to delete a tenant): use it only against a
@@ -176,6 +182,17 @@ function send(url, { method, headers, body }) {
     request.on('error', reject)
     request.end(body)
   })
+}
+
+/** The contract version in which createImpersonation first has 403 `support_access_not_granted`. */
+export const SUPPORT_ACCESS_SINCE = [1, 3]
+
+/** Whether a product's `contractVersion` (`major.minor`, a patch number allowed) is at least `major.minor`. */
+export function declaresAtLeast(version, [major, minor]) {
+  const parts = String(version ?? '').split('.')
+  if (parts.length < 2 || parts.length > 3 || !parts.every((p) => /^(0|[1-9][0-9]{0,3})$/.test(p))) return false
+  const [declaredMajor, declaredMinor] = parts.map(Number)
+  return declaredMajor > major || (declaredMajor === major && declaredMinor >= minor)
 }
 
 const iso = (ms) => new Date(ms).toISOString()
@@ -342,7 +359,17 @@ export async function checkProduct(options) {
   const reason = 'Contract check: no person is behind this request.'
   res = await call('createImpersonation', { path: { tenantId }, body: { actor: 'contract-check@example.com', reason } })
   if (caps.supportsImpersonation) {
-    if (matches('impersonation answers a sign-in link', res, [200]))
+    if (res.status === 403 && !declaresAtLeast(caps.contractVersion, SUPPORT_ACCESS_SINCE)) {
+      // The YAML lists the answer, but not for the contract this product says it implements.
+      check('impersonation answers a sign-in link', false,
+        `createImpersonation answered 403${res.json?.code ? ` ${res.json.code}` : ''}; the contract has that answer from ${SUPPORT_ACCESS_SINCE.join('.')} on, and the product declares ${caps.contractVersion}`)
+    } else if (res.status === 403) {
+      // The tenant was made a moment ago and nobody granted support access to it. A product that
+      // asks its tenants for a grant can answer nothing else here, so this is not a failure; a
+      // 403 with any other code still is.
+      if (coded('impersonation is refused for a tenant that has not granted support access, and says so (no link is made)', res, 403, 'support_access_not_granted'))
+        log('  (the sign-in link was not checked: this product gives one only for a tenant that has granted support access)')
+    } else if (matches('impersonation answers a sign-in link', res, [200]))
       check('that has not expired', Date.parse(res.json.expiresAt) > Date.now() - 120_000 && /^https?:\/\//.test(res.json.loginUrl))
     coded('impersonating a tenant it does not have: 404 with a code', await call('createImpersonation', { path: { tenantId: unknown }, body: { actor: 'contract-check@example.com', reason } }), 404, 'tenant_not_found')
   } else {

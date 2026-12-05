@@ -649,7 +649,7 @@ Frontend ซ่อนปุ่มและเมนูของ feature ที�
 
 ### Integration API สำหรับ senic-tenants-platform ✅
 
-สัญญาอยู่ที่ `senic-tenants-platform/contracts/product-integration.v1.yaml` (สำเนาใน repo นี้ที่ `contracts/` คือรุ่น 1.2.0 และ `/capabilities` ตอบ `contractVersion` = `1.2`) และกฎการเข้าถึงที่ `docs/integration-security.md` ของ repo นั้น
+สัญญาอยู่ที่ `senic-tenants-platform/contracts/product-integration.v1.yaml` (สำเนาใน repo นี้ที่ `contracts/` คือรุ่น 1.3.0 ส่วน `/capabilities` ยังตอบ `contractVersion` = `1.2` เพราะ 1.3.0 เพิ่มเพียงคำตอบ 403 `support_access_not_granted` ของการเข้าสู่ระบบแทน tenant ซึ่ง POS ตอบ 501) และกฎการเข้าถึงที่ `docs/integration-security.md` ของ repo นั้น
 Path ขึ้นต้นด้วย `/internal/platform/v1` ไม่อยู่ใน Swagger และไม่ใช้ JWT
 
 | Method | Path                          | คำอธิบาย                                                                                                                                                                                                 |
