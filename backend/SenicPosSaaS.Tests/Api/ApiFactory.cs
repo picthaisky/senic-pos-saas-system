@@ -34,6 +34,19 @@ public class TestConnectionInfo : IPlatformConnectionInfo
         System.Net.IPAddress.TryParse(context.Request.Headers[AddressHeader], out var address) ? address : System.Net.IPAddress.Parse("203.0.113.7");
 }
 
+/// <summary>
+/// The API's clock in tests: the real one, until a test says what time it is. Only what takes
+/// its time from TimeProvider follows it (the legacy block of the integration API does).
+/// </summary>
+public class TestClock : TimeProvider
+{
+    /// <summary>The instant the API believes it is, in UTC; null for the real time.</summary>
+    public DateTime? UtcNow { get; set; }
+
+    public override DateTimeOffset GetUtcNow() =>
+        UtcNow is { } now ? new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc)) : base.GetUtcNow();
+}
+
 /// <summary>The same API with plans enforced (PlatformIntegration:EnforceEntitlements).</summary>
 public class EnforcedApiFactory : ApiFactory
 {
@@ -71,6 +84,9 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     /// <summary>Stands in for the Web Push sender: records what would have been sent.</summary>
     public FakePushSender Push { get; } = new();
+
+    /// <summary>The API's clock: the real time unless a test sets <see cref="TestClock.UtcNow"/>.</summary>
+    public TestClock Clock { get; } = new();
 
     /// <summary>Where this factory's API keeps uploaded files: a folder of its own, removed afterwards.</summary>
     public string UploadsPath { get; } = Path.Combine(Path.GetTempPath(), "senic-pos-tests", Guid.NewGuid().ToString("N"));
@@ -119,6 +135,10 @@ public class ApiFactory : WebApplicationFactory<Program>
             foreach (var descriptor in services.Where(d => d.ServiceType == typeof(IPushSender)).ToList())
                 services.Remove(descriptor);
             services.AddSingleton<IPushSender>(Push);
+
+            foreach (var descriptor in services.Where(d => d.ServiceType == typeof(TimeProvider)).ToList())
+                services.Remove(descriptor);
+            services.AddSingleton<TimeProvider>(Clock);
 
             // The test server has no ports and no addresses: each request says where it "arrived".
             if (!UseRealConnectionInfo)

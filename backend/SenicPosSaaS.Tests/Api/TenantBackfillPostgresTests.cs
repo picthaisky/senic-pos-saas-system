@@ -385,8 +385,18 @@ public class PrePlatformShopsEnforcedPostgresTests : EntitlementTestsBase, IClas
     public async Task WhatThePlatformReadsForTheImport_IsWhereEachShopIsToday()
     {
         var platform = await Factory.PlatformAsync();
-        var tenants = (await platform.GetFromJsonAsync<PageDto<TenantStateDto>>($"{PlatformCalls.V1}/tenants?pageSize=200", ApiFactory.Json))!
-            .Items.ToDictionary(t => t.TenantId);
+        // What the block says of an end date depends on the day it is asked: between the two dates.
+        Factory.Clock.UtcNow = OldSubscriptions.Today;
+        Dictionary<Guid, TenantStateDto> tenants;
+        try
+        {
+            tenants = (await platform.GetFromJsonAsync<PageDto<TenantStateDto>>($"{PlatformCalls.V1}/tenants?pageSize=200", ApiFactory.Json))!
+                .Items.ToDictionary(t => t.TenantId);
+        }
+        finally
+        {
+            Factory.Clock.UtcNow = null;
+        }
 
         var bootstrapped = tenants[_shops.Bootstrapped.Id];
         bootstrapped.Legacy.Should().BeNull("it never had a subscription");
@@ -394,10 +404,16 @@ public class PrePlatformShopsEnforcedPostgresTests : EntitlementTestsBase, IClas
         (bootstrapped.Entitlement.Status, bootstrapped.Entitlement.PlanCode, bootstrapped.Entitlement.ValidUntil, bootstrapped.Entitlement.BlockAfter)
             .Should().Be(((EntitlementStatus?)EntitlementStatus.Active, "no-plan", (DateTime?)null, (DateTime?)null));
 
-        // A date never stopped a shop: reported as it is, and no block from it.
+        // A date never stopped a shop, so one that has passed is no end: the block has none. The
+        // default the migration made keeps the old date, which stops nothing (no block date), and
+        // the block does not take its date from it.
         var lapsed = tenants[_shops.Lapsed.Id];
-        lapsed.Legacy!.ValidUntil.Should().Be(PrePlatformShopsFactory.LongOver);
-        lapsed.Entitlement!.BlockAfter.Should().BeNull();
+        lapsed.Legacy!.ValidUntil.Should().BeNull("the shop works today, and the platform would import a date that has passed as lapsed");
+        lapsed.Entitlement!.ValidUntil.Should().Be(PrePlatformShopsFactory.LongOver);
+        lapsed.Entitlement.BlockAfter.Should().BeNull();
+        // A paid period that still runs is reported: the platform bills the renewal from it.
+        foreach (var running in _shops.ByStatus.Values)
+            tenants[running.Id].Legacy!.ValidUntil.Should().Be(PrePlatformShopsFactory.StillRunning);
 
         foreach (var shop in _shops.ByStatus.Values.Append(_shops.Lapsed))
         {

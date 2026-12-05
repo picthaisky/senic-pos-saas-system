@@ -8,7 +8,11 @@ namespace SenicPosSaaS.Application.Common;
 public static class PlatformCatalog
 {
     public const string Product = "pos";
-    public const string ContractVersion = "1.0";
+    /// <summary>
+    /// <c>major.minor</c> of contracts/product-integration.v1.yaml (its <c>info.version</c>) as this
+    /// product implements it. Raise it with the copy of that file.
+    /// </summary>
+    public const string ContractVersion = "1.2";
 
     /// <summary>The field of <c>owner</c> the first user signs in with.</summary>
     public const string OwnerLoginField = "email";

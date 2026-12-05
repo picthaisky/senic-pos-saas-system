@@ -51,7 +51,31 @@ public static class LegacyCatalog
     /// Subscriptions.Status, as nothing ever stopped one on its EndDate: sign-in looked only at
     /// the user, the old SubscriptionService only ever wrote Active, and nothing reads the column
     /// today. So every shop with a row works today, and a status that does not let it work would
-    /// stop it the moment the platform's entitlement is enforced.
+    /// stop it the moment the platform's entitlement is enforced. No value of the row means
+    /// "stopped", so the block never says Suspended, Cancelled or Expired.
     /// </summary>
     public static EntitlementStatus StatusOf(SubscriptionStatus status) => EntitlementStatus.Active;
+
+    /// <summary>
+    /// The end of an old subscription as the legacy block reports it at <paramref name="utcNow"/>:
+    /// EndDate while it lies ahead, and no end at all (null) from the instant it is reached.
+    ///
+    /// Nothing in this product ever read EndDate to stop a shop, with plans enforced or not: the
+    /// only check there is (EntitlementService.AllowsWork) looks at an entitlement's status and
+    /// blockAfter, and the version-0 entitlement a shop from before the platform holds is Active
+    /// with no blockAfter. So a date that has passed is not an end the shop ever met. The platform
+    /// keeps every end date a product reports and imports a working status whose date is at or
+    /// before its own now as lapsed (Expired, or PastDue within its grace days), which would stop a
+    /// shop that works; one reported without a date runs until the date its operator chooses.
+    ///
+    /// The boundary is the platform's: it cuts the date to microseconds and takes
+    /// <c>until &lt;= now</c> as lapsed. The date is cut the same way here and reported only when it
+    /// is after <paramref name="utcNow"/>, so at the instant itself the answer is already null.
+    /// </summary>
+    public static DateTime? ValidUntilOf(DateTime endDate, DateTime utcNow)
+    {
+        var until = Services.PlatformTenantService.AsUtc(endDate)!.Value;
+        until = new DateTime(until.Ticks - until.Ticks % 10, DateTimeKind.Utc);
+        return until > utcNow ? until : null;
+    }
 }
