@@ -15,7 +15,6 @@ using SenicPosSaaS.Domain.Common;
 using SenicPosSaaS.Domain.Entities;
 using SenicPosSaaS.Domain.Enums;
 using SenicPosSaaS.Infrastructure.Data;
-using Testcontainers.PostgreSql;
 
 namespace SenicPosSaaS.Tests.Api;
 
@@ -31,14 +30,14 @@ public class TenantBackfillPostgresTests : IAsyncLifetime
     /// <summary>The last migration before the tenant registry: a database of shops from before the platform.</summary>
     public const string MigrationBefore = "AddOrderItemCost";
 
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
+    private readonly TestPostgres _postgres = new();
 
     public Task InitializeAsync() => _postgres.StartAsync();
 
     public Task DisposeAsync() => _postgres.DisposeAsync().AsTask();
 
     private ApplicationDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(_postgres.GetConnectionString()).Options);
+        new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(_postgres.ConnectionString).Options);
 
     [Fact]
     public async Task ExistingShops_AreRegistered_AndTheirSubscriptionsBecomeVersionZeroEntitlements()
