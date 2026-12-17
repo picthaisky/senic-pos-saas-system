@@ -210,6 +210,7 @@ cd frontend && npm test
 - **[backend/ARCHITECTURE.md](backend/ARCHITECTURE.md)** – Clean architecture documentation
 - **[deploy/README.md](deploy/README.md)** – CI/CD: GitHub Actions, images on GHCR, Portainer Git-based stack
 - **[backend/DEPLOYMENT.md](backend/DEPLOYMENT.md)** – Local Docker Compose and Kubernetes deployment
+- **[.claude/agents/](.claude/agents/)** – Experts that decide during development. Who decides what: `docs/decisions.md` in senic-tenants-platform
 - **[docs/prompts/AI_PROMPT_FRONTEND.md](docs/prompts/AI_PROMPT_FRONTEND.md)** – Frontend AI context
 - **[docs/prompts/AI_PROMPT_BACKEND.md](docs/prompts/AI_PROMPT_BACKEND.md)** – Backend AI context
 
