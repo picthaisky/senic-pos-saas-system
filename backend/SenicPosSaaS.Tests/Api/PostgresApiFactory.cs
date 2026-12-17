@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using SenicPosSaaS.Infrastructure.Data;
-using Testcontainers.PostgreSql;
 
 namespace SenicPosSaaS.Tests.Api;
 
@@ -10,17 +9,16 @@ namespace SenicPosSaaS.Tests.Api;
 /// created from the project's own migrations. Used for behaviour the in-memory database cannot
 /// show: unique indexes, SQL translation, transactions and concurrent requests.
 ///
-/// These tests need Docker. Without it, run the rest with:
+/// These tests need Docker, or a server named in SENIC_TEST_POSTGRES (<see cref="TestPostgres"/>).
+/// Without either, run the rest with:
 ///   dotnet test --filter "Category!=Postgres"
 /// </summary>
 public class PostgresApiFactory : ApiFactory, IAsyncLifetime
 {
-    /// <summary>Same major version as deploy/docker-compose.yml.</summary>
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16-alpine")
-        .Build();
+    private readonly TestPostgres _postgres = new();
 
     protected override void ConfigureDatabase(DbContextOptionsBuilder options) =>
-        options.UseNpgsql(_postgres.GetConnectionString());
+        options.UseNpgsql(_postgres.ConnectionString);
 
     /// <summary>The schema comes from the migrations, exactly as in production.</summary>
     protected override Task PrepareDatabaseAsync(ApplicationDbContext db) => db.Database.MigrateAsync();
