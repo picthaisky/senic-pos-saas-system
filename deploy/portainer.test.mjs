@@ -34,6 +34,7 @@ before(async () => {
     }
 
     const forced = answer?.(req.method, url.pathname)
+    if (forced?.after) await new Promise((resolve) => setTimeout(resolve, forced.after))
     if (forced) return reply(forced.status, forced.body)
     if (req.method === 'GET' && url.pathname === '/api/stacks') return reply(200, stacks)
     const one = url.pathname.match(/^\/api\/stacks\/(\d+)$/)
@@ -180,6 +181,20 @@ describe('deploy through the API', () => {
     })
   })
 
+  it('sets the registry with the tag when both are given, and says what ran before', async () => {
+    const lines = []
+    await deploy(apiEnv({ IMAGE_TAG: 'sha-new', IMAGE_REGISTRY: 'registry.example.com/senic' }), { log: (line) => lines.push(line) })
+
+    assert.deepEqual(requests.find((r) => r.method === 'PUT').body.env, [
+      { name: 'POSTGRES_PASSWORD', value: 'db-secret' },
+      { name: 'JWT_KEY', value: 'jwt-secret' },
+      { name: 'IMAGE_TAG', value: 'sha-new' },
+      { name: 'IMAGE_REGISTRY', value: 'registry.example.com/senic' },
+    ])
+    assert.match(lines.join('\n'), /Variables updated: IMAGE_REGISTRY, IMAGE_TAG\. Before: IMAGE_TAG sha-old, IMAGE_REGISTRY not set\./)
+    assert.doesNotMatch(lines.join('\n'), /db-secret|jwt-secret|key-123/)
+  })
+
   it('keeps repository authentication on for a stack that uses it', async () => {
     stacks[0].GitConfig.Authentication = { Username: 'bot' }
 
@@ -195,6 +210,39 @@ describe('deploy through the API', () => {
       requests.map((r) => `${r.method} ${r.path}`),
       ['GET /api/stacks/3', 'PUT /api/stacks/3/git/redeploy'],
     )
+  })
+
+  it('refuses a stack answered without its variables, and sends nothing', async () => {
+    for (const env of [[], undefined]) {
+      stacks[0].Env = env
+      await assert.rejects(deploy(apiEnv({ IMAGE_TAG: 'sha-new' }), quiet), /without the variables of stack "senicpos".*nothing was deployed/)
+    }
+    assert.equal(requests.filter((r) => r.method === 'PUT').length, 0)
+  })
+
+  it('refuses a stack id that is not a number, and does not repeat the stack\'s values from an error', async () => {
+    await assert.rejects(deploy(apiEnv({ PORTAINER_STACK_ID: '3/../users' }), quiet), /PORTAINER_STACK_ID must be a number/)
+    answer = (method) => (method === 'PUT' ? { status: 500, body: { message: 'could not start with POSTGRES_PASSWORD=db-secret and JWT_KEY=jwt-secret' } } : null)
+    await assert.rejects(deploy(apiEnv({ IMAGE_TAG: 'sha-new' }), quiet), (error) => {
+      assert.match(error.message, /POSTGRES_PASSWORD=\(hidden\) and JWT_KEY=\(hidden\)/)
+      assert.doesNotMatch(error.message, /db-secret|jwt-secret/)
+      return true
+    })
+  })
+
+  it('leaves a redeploy that was sent and not answered to wait-healthy, and is an error when nothing could tell', async () => {
+    answer = (method) => (method === 'PUT' ? { status: 200, body: {}, after: 400 } : null)
+    const lines = []
+    await deploy(apiEnv({ IMAGE_TAG: 'sha-new', DEPLOY_TIMEOUT_SECONDS: '0.1', HEALTH_URL: `${baseUrl}/health` }), { log: (line) => lines.push(line) })
+    assert.match(lines.join('\n'), /^Warning: .*no answer in time.*was sent, so it may be running or done\. The outcome is unknown: wait-healthy decides/)
+
+    await assert.rejects(deploy(apiEnv({ IMAGE_TAG: 'sha-new', DEPLOY_TIMEOUT_SECONDS: '0.1' }), quiet), /The outcome is unknown: look at the stack in Portainer/)
+
+    // A gateway that answers for Portainer does not know either. Portainer's own error is a refusal.
+    answer = (method) => (method === 'PUT' ? { status: 504, body: 'gateway' } : null)
+    await assert.rejects(deploy(apiEnv({ IMAGE_TAG: 'sha-new' }), quiet), /A gateway in front of Portainer answered PUT .* with 504\..*outcome is unknown/)
+    answer = (method) => (method === 'PUT' ? { status: 500, body: { message: 'compose failed' } } : null)
+    await assert.rejects(deploy(apiEnv({ IMAGE_TAG: 'sha-new' }), quiet), /failed with 500: compose failed/)
   })
 
   it('fails clearly when the stack does not exist', async () => {

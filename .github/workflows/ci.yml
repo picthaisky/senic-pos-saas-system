@@ -78,7 +78,7 @@ jobs:
       - name: Test the Portainer script and the stack file
         # compose.test.mjs reads the stack through `docker compose config`: which networks the API
         # trusts for X-Forwarded-For, and that the integration port is never published.
-        run: node --test deploy/portainer.test.mjs deploy/compose.test.mjs
+        run: node --test deploy/portainer.test.mjs deploy/compose.test.mjs deploy/jenkins.test.mjs
 
       - name: Validate the stack file
         # Placeholder values: this checks the syntax and that the required variables are wired.

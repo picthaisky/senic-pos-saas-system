@@ -83,7 +83,7 @@ public class PushApiTests : IClassFixture<ApiFactory>
     }
 
     /// <summary>Waits for the background worker to send a notification about <paramref name="itemName"/>.</summary>
-    private async Task<List<(string Endpoint, JsonElement Payload)>> SentAboutAsync(string itemName, int expected)
+    private async Task<List<(string Endpoint, JsonElement Payload)>> SentAboutAsync(string itemName, int expected, string? to = null)
     {
         var deadline = DateTime.UtcNow + Timeout;
         while (true)
@@ -92,7 +92,10 @@ public class PushApiTests : IClassFixture<ApiFactory>
                 .Where(s => s.Payload.Contains(itemName))
                 .Select(s => (s.Endpoint, JsonDocument.Parse(s.Payload).RootElement))
                 .ToList();
-            if (matches.Count >= expected || DateTime.UtcNow > deadline)
+            // Devices are notified one after another, and other tests of this class left devices of the
+            // same owner: the first notification about the item is not always the one a test asks about.
+            var arrived = matches.Count >= expected && (to is null || matches.Any(m => m.Endpoint == to));
+            if (arrived || DateTime.UtcNow > deadline)
                 return matches;
             await Task.Delay(20);
         }
@@ -184,7 +187,7 @@ public class PushApiTests : IClassFixture<ApiFactory>
         // Tenant B has no cashier in the test data; its owner makes the sale.
         var itemName = await TriggerLowStockAsync(ApiFactory.TenantB, "owner@b.test");
 
-        var sent = await SentAboutAsync(itemName, expected: 1);
+        var sent = await SentAboutAsync(itemName, expected: 1, to: endpoint);
 
         var payload = sent.Single(s => s.Endpoint == endpoint).Payload;
         payload.GetProperty("title").GetString().Should().Be("Low stock");
@@ -203,7 +206,7 @@ public class PushApiTests : IClassFixture<ApiFactory>
 
         var itemName = await TriggerLowStockAsync(ApiFactory.TenantA, "cashier@a.test");
 
-        (await SentAboutAsync(itemName, expected: 1)).Select(s => s.Endpoint).Should().Contain(alive);
+        (await SentAboutAsync(itemName, expected: 1, to: alive)).Select(s => s.Endpoint).Should().Contain(alive);
         var deadline = DateTime.UtcNow + Timeout;
         while (await IsStoredAsync(gone) && DateTime.UtcNow < deadline) await Task.Delay(20);
         (await IsStoredAsync(gone)).Should().BeFalse();

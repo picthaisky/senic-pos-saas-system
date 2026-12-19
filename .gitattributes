@@ -5,3 +5,7 @@ contracts/tools/* text eol=lf
 
 # Font files are binary, whatever a line-ending setting says.
 *.ttf binary
+
+# Jenkins reads these on Linux: its shell steps and the script break on a CR.
+Jenkinsfile text eol=lf
+deploy/jenkins/* text eol=lf

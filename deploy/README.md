@@ -178,6 +178,124 @@ URL นี้คือกุญแจ ใครมีก็สั่ง redeploy
 
 ถ้าต้องการให้มีคนอนุมัติก่อน deploy ให้เพิ่ม **Required reviewers** ใน environment `production`
 
+## Release ด้วย Jenkins
+
+อีกทางหนึ่งแทน workflow ของ GitHub Actions: GitHub → Jenkins → Harbor → Portainer ไฟล์ที่เกี่ยวข้องคือ `Jenkinsfile`
+และ `deploy/jenkins/` **ให้ GitHub หรือ Jenkins deploy ได้ทางเดียวเท่านั้น** (ดู "ย้ายมาใช้ Jenkins" ด้านล่าง)
+
+```text
+GitHub (push)
+   |  webhook หรือ Jenkins ถามเองทุก 5 นาที
+   v
+Jenkins (Jenkinsfile)      test ของ backend และ frontend แล้ว build image 2 ตัว
+   |  เฉพาะ main
+   v
+Harbor                     <registry>/<project>/senic-pos-saas-system-{api,web}:sha-...
+   |  หลังมีคนกด Deploy ใน Jenkins
+   v
+Portainer                  stack ที่สร้างจาก repository นี้: ตั้ง `IMAGE_REGISTRY` และ `IMAGE_TAG` แล้ว deploy ใหม่จาก Git
+   v
+/health                 ต้องรายงาน tag นั้น
+```
+
+- **`main`**: รัน check, build image แล้ว publish ขึ้น Harbor ด้วย tag `sha-` ตามด้วย 12 ตัวแรกของ commit
+  (ไม่มี `latest` และ tag ที่ publish แล้วไม่ถูกแทนที่) จากนั้นหยุดรอคนกด **Deploy** สูงสุด 4 ชั่วโมง
+  ถ้าไม่มีคนตอบหรือกด **Abort** run จบแบบ aborted, image ยังอยู่ใน Harbor และไม่มีอะไรถูก deploy
+- **Run ที่รอคำตอบจะกัน run ถัดไปของ `main` ไว้** ต้องตอบหรือ abort ถ้ามี commit ใหม่เข้ามาระหว่างรอ การกด Deploy ของ run เก่าจะถูกปฏิเสธ
+  ("Nothing was deployed") แล้ว run ถัดไปจะถามใหม่สำหรับ commit ล่าสุด
+- **Build with Parameters**: ปิด `DEPLOY` เพื่อ publish อย่างเดียว เปิด `SCAN_IMAGES` เพื่อสแกน image ด้วย Trivy ก่อน publish
+  (run fail เมื่อพบช่องโหว่ระดับ HIGH หรือ CRITICAL ที่มีตัวแก้)
+- **อย่าหยุด run ระหว่างขั้น Deploy**: Portainer จะทำต่อจนจบ การหยุดทำให้ไม่รู้ผล
+
+### สิ่งที่ Jenkins ตรวจ และไม่ตรวจ
+
+| Check ใน `ci.yml` | Jenkins |
+| --- | --- |
+| Backend tests | รัน กับ PostgreSQL ที่สร้างเฉพาะ run นั้น |
+| Frontend checks | รัน |
+| Deployment files | รัน |
+| Integration contract | **ไม่รัน** |
+| Stack end-to-end (smoke test, backup, browser tests) | **ไม่รัน** |
+
+สอง check ที่ไม่รันต้องเริ่ม stack ของตัวเองด้วยชื่อ, network (`senic-internal`) และพอร์ตที่ production บน host เดียวกับ Jenkins ใช้อยู่
+GitHub Actions รัน check เหล่านี้กับทุก pull request **แต่นับเฉพาะเมื่อ run นั้นเขียวจริง** ถ้า Actions ไม่ทำงาน (เช่น บัญชี GitHub ติดเรื่องการชำระเงิน job จะไม่เริ่มเลย)
+check เหล่านี้ไม่ได้รันที่ไหน ให้รันด้วยมือในเครื่องก่อน release อย่า merge pull request ที่ check ของ GitHub ไม่ผ่านหรือไม่ได้รัน
+
+Jenkins ต้องมีแค่ git และ docker CLI เครื่องมืออื่นรันใน container ที่เห็นเฉพาะ checkout ของ run นั้น
+(`deploy/jenkins/in-container.sh` ซึ่งเป็นไฟล์เดียวกับของ senic-tenants-platform) ต้องใช้ Docker 26 ขึ้นไปบน host
+image ถูก build จากสำเนาของ checkout ที่เก็บไว้ก่อน check ตัวแรกจะรัน สิ่งที่ check เขียนลง workspace จึงไม่เข้าไปใน image
+
+### Jenkins อยู่บน host เดียวกับ production
+
+Jenkins ถือ Docker ของ host ที่รัน production ของทุก product ดังนั้น **ทุกบัญชีของ Jenkins, credential ทั้งสามตัวของมัน
+และทุกคนที่ merge เข้า `main` ได้ มีสิทธิ์เท่ากับ root บน host นั้น**: ฐานข้อมูล, backup และ stack ของทุก product
+
+- job ต้อง build เฉพาะ `main` (**Pipeline** ธรรมดา ไม่ใช่ Multibranch) ห้ามให้ Jenkins build branch อื่น, pull request หรือ fork
+  จนกว่างานของ Jenkins จะย้ายไปเครื่องที่ไม่ใช่ production เพราะ `Jenkinsfile` ของ branch จะรันโดยไม่มีใครตรวจ
+- ใช้บัญชี Jenkins ของแต่ละคน ไม่ใช้บัญชีร่วม เพื่อให้ log บอกได้ว่าใครอนุมัติ
+- การตัดสินใจเรื่องนี้บันทึกไว้ที่ `docs/decisions.md` ของ senic-tenants-platform (SD-1 และ RD-3)
+
+### ตั้งค่า
+
+Jenkins, Harbor และ Portainer ใช้ชุดเดียวกับ senic-tenants-platform ขั้นตอนตั้งค่าครั้งแรกอยู่ใน
+`docs/jenkins-guide.th.md` ของ repository นั้น ที่ใช้ร่วมกันและไม่ต้องตั้งซ้ำ:
+
+| ชนิด | ชื่อ | ค่า |
+| --- | --- | --- |
+| Credential | `github-pat` | token ที่อ่าน repository นี้ได้ด้วย |
+| Credential | `harbor-robot-push` | robot ของ Harbor ที่ push ได้ |
+| Credential | `portainer-api-key-prod` | access token ของ user Jenkins ใน Portainer user นั้นต้องจัดการ stack ของ product นี้ได้ด้วย |
+| ตัวแปร | `SENIC_IMAGE_REGISTRY` | host ของ registry ตามด้วยชื่อ project เช่น `harbor.example.com/senic` |
+| ตัวแปร | `SENIC_PORTAINER_URL` | ที่อยู่ Portainer ภายในเครือข่าย |
+| ตัวแปร | `SENIC_DEPLOY_APPROVERS` | user ของ Jenkins ที่กด Deploy ได้ คั่นด้วย `,` **ต้องตั้งก่อนเปิด deploy** ไม่เช่นนั้น run fail ที่ขั้น Prepare |
+| ตัวแปร | `SENIC_HEALTH_TIMEOUT_SECONDS` | เวลารอเวอร์ชันใหม่หลังสั่ง deploy (วินาที) ไม่ตั้ง: 900 |
+
+เฉพาะ product นี้ ตั้งที่ **Manage Jenkins > System > Global properties > Environment variables**:
+
+| ชื่อ | ค่า |
+| --- | --- |
+| `SENIC_POS_HEALTH_URL` | ที่อยู่ health เต็ม เช่น `https://pos.example.com/health` **ตั้งแล้วเท่ากับเปิดให้ Jenkins deploy product นี้** ไม่ตั้ง: `main` จะ publish อย่างเดียว |
+| `SENIC_POS_STACK_NAME` | ชื่อ stack ถ้าไม่ใช่ `senicpos` |
+| `SENIC_POS_STACK_ID` | เลข id ของ stack เมื่อมีชื่อซ้ำกัน |
+
+แล้วสร้าง job: **New Item > Pipeline**, *Pipeline script from SCM*, Git, URL ของ repository นี้, credential `github-pat`,
+branch `*/main`, Script Path `Jenkinsfile`
+
+### ย้ายมาใช้ Jenkins
+
+ทำตามลำดับ ขั้นที่ 1–2 ไม่แตะ production
+
+1. รัน job ขณะที่ยังไม่ได้ตั้ง `SENIC_POS_HEALTH_URL`: `main` จะ publish แล้วจบด้วย `sha-... published, not deployed`
+2. ตรวจใน Harbor ว่ามี image ครบ 2 ตัวด้วย tag เดียวกัน
+3. **ปิดทาง deploy ของ GitHub ก่อน**: ลบ `PORTAINER_API_KEY` และ `PORTAINER_WEBHOOK_URL` ออกจาก GitHub ทั้งใน **repository secrets** และใน environment `production` (ตรวจทั้งสองที่) แล้วปิด webhook และ GitOps polling ของ stack ใน Portainer
+   ถ้าเปิดไว้ทั้งสองทาง GitHub จะตั้ง `IMAGE_TAG` ของ commit ใหม่ขณะที่ stack ชี้ไปที่ Harbor แล้ว ซึ่ง image นั้นอาจยังไม่ถูก publish
+4. **จดทางกลับไว้ก่อน**: อ่านเวอร์ชันที่รันอยู่จาก /health และค่า `IMAGE_TAG`, `IMAGE_REGISTRY` ของ stack ใน Portainer แล้วจดไว้
+   ถ้า stack ไม่ได้ตั้ง `IMAGE_TAG` มันรัน `latest` ของ GHCR ซึ่งเปลี่ยนได้ ทางกลับคือ tag `sha-...` ของเวอร์ชันที่อ่านได้ ไม่ใช่ `latest`
+   และ Portainer ต้องยังดึงจาก GHCR ได้ (อย่าลบ registry ของ GHCR ออกจาก Portainer)
+5. ให้ user ของ Jenkins ใน Portainer จัดการ stack นี้ได้ และตรวจว่า environment ใช้ registry ของ Harbor ได้
+6. ตั้ง `SENIC_DEPLOY_APPROVERS` และ `SENIC_POS_HEALTH_URL` แล้วรัน job อีกครั้ง ตรวจว่า container backup เป็น healthy และ disk มีที่ว่าง ก่อนกด **Deploy**
+   ครั้งแรกให้ทำนอกเวลาใช้งาน และดู: ตัวแปรของ stack ยังครบ, มี dump ก่อน deploy ตัวใหม่, /health รายงาน tag ใหม่
+7. เก็บบรรทัด `Before:` ใน log ไว้ทุกครั้ง มันบอก `IMAGE_REGISTRY` และ `IMAGE_TAG` ก่อนหน้า
+
+Repository นี้เป็น public: ห้ามตั้งให้ Jenkins build pull request ไม่ว่ากรณีใด เพราะ `Jenkinsfile` จาก fork จะรันบน host ของ production
+
+### เมื่อ run fail
+
+| ขั้น | ความหมาย | วิธีแก้ |
+| --- | --- | --- |
+| *Prepare* | ตัวแปร `SENIC_*` ขาดหรือเขียนผิดรูปแบบ ข้อความบอกว่าตัวไหน | แก้ตัวแปรใน Jenkins |
+| ขั้นใดก็ได้ มีข้อความขึ้นต้น `in-container.sh:` | หา container ของ Jenkins ไม่เจอ หรือ checkout ไม่ได้อยู่บน volume ของมัน | ตั้งตัวแปรที่ข้อความระบุ |
+| ขั้นใดก็ได้ Docker แจ้งเรื่อง `volume-subpath` | Docker บน host เก่ากว่า 26 | อัปเกรด Docker |
+| *Publish*: `unauthorized` หรือ `denied` | robot push ไม่ได้ หรือไม่มี project นั้น | ตรวจ robot และ `SENIC_IMAGE_REGISTRY` |
+| *Publish*: `Could not ask the registry` | registry ไม่ตอบ ยังไม่มีอะไรถูก push เพิ่ม | รันใหม่ |
+| *Deploy*: `Nothing was deployed` | checkout ไม่ใช่ commit ที่อนุมัติ (มี commit ใหม่ระหว่างรอ) หรือตัวแปรถูกลบระหว่างรอ | run ถัดไปจะถามใหม่ |
+| *Deploy*: ข้อความของ Portainer | Portainer ปฏิเสธหรือทำไม่สำเร็จ | ดู stack ใน Portainer ถ้าเป็น `401` ตอน pull ให้ตรวจ registry ของ Harbor ใน Portainer |
+| *Deploy*: `The outcome is unknown` | คำสั่งถูกส่งแล้วแต่ Portainer ไม่ตอบทันเวลา การ deploy อาจกำลังทำหรือเสร็จแล้ว | ขั้นรอ health เป็นตัวตัดสิน ถ้า fail ให้ดู stack ใน Portainer ก่อน deploy ซ้ำหรือ rollback |
+| *Deploy* ตอนรอ health | /health ไม่รายงาน tag ในเวลาที่กำหนด | ไม่มีอะไรย้อนกลับเอง ตรวจ container แล้วทำตามหัวข้อ Rollback |
+
+ย้อนกลับ: ตั้ง `IMAGE_TAG` เดิมใน stack (และ `IMAGE_REGISTRY` เดิม ถ้า release นั้นอยู่ใน registry อื่น) แล้ว deploy ใหม่ ตามหัวข้อ Rollback
+image และ build layer ไม่ถูกลบเอง ดูขนาดด้วย `docker system df` บน host แล้วลบของเก่าเป็นระยะ
+
 ## การใช้งานประจำ
 
 - **Deploy**: merge เข้า `main` (เฉพาะเมื่อมีการแก้ใน `backend/`, `frontend/`, `deploy/` หรือ workflow) หรือกด **Run workflow** ที่ Actions → Deploy
