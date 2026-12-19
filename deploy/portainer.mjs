@@ -47,6 +47,17 @@ const REQUIRED_ON_CREATE = ['POSTGRES_PASSWORD', 'JWT_KEY']
 
 export class DeployError extends Error {}
 
+/**
+ * The request was sent, and whether it was carried out is not known: no answer came in time (Node
+ * gives up waiting for an answer after five minutes whatever is asked of it), the connection
+ * closed, or a gateway in front of Portainer answered for it. For a redeploy that is not a
+ * refusal: Portainer may be deploying, or done.
+ */
+export class OutcomeUnknown extends DeployError {}
+
+const NO_ANSWER = ['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE']
+const sentWithoutAnswer = (error) => error.name === 'TimeoutError' || NO_ANSWER.includes(error.cause?.code)
+
 function required(env, name) {
   const value = env[name]?.trim()
   if (!value) throw new DeployError(`${name} is not set.`)
@@ -75,16 +86,25 @@ function client(env, fetchImpl) {
   const baseUrl = required(env, 'PORTAINER_URL').replace(/\/+$/, '')
   const apiKey = required(env, 'PORTAINER_API_KEY')
 
-  return async function request(method, path, body) {
+  // `hide`: values that must not be repeated if Portainer quotes them in an error.
+  return async function request(method, path, body, { hide = [] } = {}) {
     let response
     try {
       response = await fetchImpl(`${baseUrl}/api${path}`, {
         method,
         headers: { 'X-API-Key': apiKey, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
+        // Never followed: the key would go along to wherever the answer points.
+        redirect: 'error',
+        signal: AbortSignal.timeout(Number(env.DEPLOY_TIMEOUT_SECONDS || 900) * 1000),
       })
     } catch (error) {
-      throw new DeployError(`Cannot reach Portainer at ${baseUrl}: ${error.cause?.message ?? error.message}`)
+      const why = error.name === 'TimeoutError' ? 'no answer in time' : (error.cause?.message ?? error.message)
+      if (method !== 'GET' && sentWithoutAnswer(error)) throw new OutcomeUnknown(`Portainer at ${baseUrl} did not answer ${method} ${path}: ${why}.`)
+      throw new DeployError(`Cannot reach Portainer at ${baseUrl}: ${why}`)
+    }
+    if (method !== 'GET' && (response.status === 502 || response.status === 504)) {
+      throw new OutcomeUnknown(`A gateway in front of Portainer answered ${method} ${path} with ${response.status}.`)
     }
     const text = await response.text()
     let data
@@ -95,7 +115,8 @@ function client(env, fetchImpl) {
     }
     if (!response.ok) {
       // Portainer explains errors in `message` / `details`.
-      const reason = data?.details || data?.message || text.slice(0, 300) || response.statusText
+      const said = data?.details || data?.message || text.slice(0, 300) || response.statusText
+      const reason = hide.reduce((message, value) => message.split(value).join('(hidden)'), String(said))
       const hint =
         response.status === 409
           ? ' (a deployment of this stack is already running, or the name is taken)'
@@ -109,8 +130,10 @@ function client(env, fetchImpl) {
 }
 
 async function findStack(request, env) {
-  if (env.PORTAINER_STACK_ID?.trim()) {
-    return request('GET', `/stacks/${env.PORTAINER_STACK_ID.trim()}`)
+  const id = env.PORTAINER_STACK_ID?.trim()
+  if (id) {
+    if (!/^\d+$/.test(id)) throw new DeployError('PORTAINER_STACK_ID must be a number.')
+    return request('GET', `/stacks/${id}`)
   }
   const name = env.PORTAINER_STACK_NAME?.trim() || 'senicpos'
   const stacks = (await request('GET', '/stacks')) ?? []
@@ -171,22 +194,43 @@ export async function redeployViaApi(env, { fetchImpl = fetch, log = console.log
     throw new DeployError(`Stack "${stack.Name}" was not created from a Git repository, so it cannot be redeployed from Git.`)
   }
 
+  // Portainer replaces the whole list. An answer without it (a key whose user may not see the
+  // stack's variables) would be sent back as a list of one or two, and the stack's secrets be gone.
+  if (!stack.Env?.length) {
+    throw new DeployError(`Portainer answered without the variables of stack "${stack.Name}". Sending back an empty list would remove its secrets, so nothing was deployed. Check that the key's user may manage this stack.`)
+  }
+
   const overrides = stackEnvFrom(env)
   const gitToken = env.GIT_TOKEN?.trim()
-  await request('PUT', `/stacks/${stack.Id}/git/redeploy?endpointId=${stack.EndpointId}`, {
-    env: mergeEnv(stack.Env, overrides),
-    prune: true,
-    // Current name, plus the name used before Portainer 2.36.
-    repullImageAndRedeploy: true,
-    pullImage: true,
-    repositoryReferenceName: env.REPO_REF?.trim() || stack.GitConfig.ReferenceName,
-    // Keep the repository credentials the stack already has, unless new ones are supplied.
-    repositoryAuthentication: !!gitToken || !!stack.GitConfig.Authentication,
-    ...(gitToken ? { repositoryUsername: env.GIT_USERNAME?.trim() || 'git', repositoryPassword: gitToken } : {}),
-  })
+  const hide = stack.Env.map((pair) => String(pair.value ?? '')).filter((value) => value.length >= 6)
+  try {
+    await request('PUT', `/stacks/${stack.Id}/git/redeploy?endpointId=${stack.EndpointId}`, {
+      env: mergeEnv(stack.Env, overrides),
+      prune: true,
+      // Current name, plus the name used before Portainer 2.36.
+      repullImageAndRedeploy: true,
+      pullImage: true,
+      repositoryReferenceName: env.REPO_REF?.trim() || stack.GitConfig.ReferenceName,
+      // Keep the repository credentials the stack already has, unless new ones are supplied.
+      repositoryAuthentication: !!gitToken || !!stack.GitConfig.Authentication,
+      ...(gitToken ? { repositoryUsername: env.GIT_USERNAME?.trim() || 'git', repositoryPassword: gitToken } : {}),
+    }, { hide })
+  } catch (error) {
+    if (!(error instanceof OutcomeUnknown)) throw error
+    const sent = `${error.message} The redeploy of stack "${stack.Name}" was sent, so it may be running or done.`
+    // With the health address the next step decides, by the version that runs. Without it nobody does.
+    if (!env.HEALTH_URL?.trim()) throw new DeployError(`${sent} The outcome is unknown: look at the stack in Portainer before deploying again or rolling back.`)
+    log(`Warning: ${sent} The outcome is unknown: wait-healthy decides by the version /health reports.`)
+    return
+  }
 
   const changed = overrides.map((pair) => pair.name).join(', ') || 'none'
-  log(`Redeployed stack "${stack.Name}" (id ${stack.Id}). Variables updated: ${changed}.`)
+  // What it ran before is the way back, also to another registry. Neither value is a secret.
+  const was = (name) => stack.Env?.find((pair) => pair.name === name)?.value || 'not set'
+  const before = ['IMAGE_TAG', 'IMAGE_REGISTRY']
+    .filter((name) => overrides.some((pair) => pair.name === name))
+    .map((name) => `${name} ${was(name)}`)
+  log(`Redeployed stack "${stack.Name}" (id ${stack.Id}). Variables updated: ${changed}.${before.length ? ` Before: ${before.join(', ')}.` : ''}`)
 }
 
 /** Triggers the stack's GitOps webhook. Portainer answers before the deployment has finished. */
