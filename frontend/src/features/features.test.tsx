@@ -112,6 +112,34 @@ describe('point of sale', () => {
     expect(useCartStore.getState().lines).toHaveLength(0)
   })
 
+  it('clears the cart from its header, only after the cashier confirms', async () => {
+    renderApp('/pos', 'Cashier')
+    const barcodeInput = await screen.findByLabelText(t('pos.scanBarcode'), { selector: 'input' })
+    const region = screen.getByRole('region', { name: t('pos.cart') })
+    const cart = within(region)
+    const clear = within(region.querySelector('header')!).getByRole('button', {
+      name: t('pos.clearCart'),
+    })
+    expect(clear).toBeDisabled()
+
+    fireEvent.change(barcodeInput, { target: { value: '8850000000001' } })
+    fireEvent.submit(barcodeInput.closest('form')!)
+    await cart.findByText('น้ำดื่ม 600 มล.')
+    expect(clear).toBeEnabled()
+
+    fireEvent.click(clear)
+    let dialog = within(await screen.findByRole('dialog', { name: t('pos.clearCart') }))
+    fireEvent.click(dialog.getByRole('button', { name: t('common.cancel') }))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(useCartStore.getState().lines).toHaveLength(1)
+
+    fireEvent.click(clear)
+    dialog = within(await screen.findByRole('dialog', { name: t('pos.clearCart') }))
+    fireEvent.click(dialog.getByRole('button', { name: t('pos.clearCart') }))
+    await vi.waitFor(() => expect(useCartStore.getState().lines).toHaveLength(0))
+    expect(cart.getByText(t('pos.emptyCart'))).toBeInTheDocument()
+  })
+
   it('does not let an out-of-stock item be added from search', async () => {
     renderApp('/pos', 'Cashier')
     const searchInput = await screen.findByLabelText(t('pos.searchProducts'))

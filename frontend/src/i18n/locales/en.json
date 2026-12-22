@@ -113,6 +113,7 @@
     "quantity": "In stock",
     "minimumStock": "Reorder point",
     "minimumStockHint": "Flag as low stock at this quantity",
+    "description": "Description",
     "status": "Status",
     "active": "Active",
     "inactive": "Inactive",

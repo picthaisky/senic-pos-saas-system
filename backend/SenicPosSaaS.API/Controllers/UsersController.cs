@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SenicPosSaaS.API.Auth;
+using SenicPosSaaS.Application.DTOs;
 using SenicPosSaaS.Application.DTOs.Auth;
 using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Domain.Enums;
@@ -30,11 +31,22 @@ public class UsersController : TenantControllerBase
     /// <summary>Always present: the controller only admits Admin and Owner.</summary>
     private UserRole ActingRole => Enum.Parse<UserRole>(User.FindFirstValue(AppClaims.Role)!);
 
+    /// <summary>
+    /// The shop's accounts, active first, then by name. With <paramref name="page"/> the answer is
+    /// one page (<see cref="PageDto{T}"/>); without it, the whole list as an array, which is kept
+    /// for clients written before paging.
+    /// </summary>
     [HttpGet]
-    [ProducesResponseType(typeof(IEnumerable<ManagedUserDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<IEnumerable<ManagedUserDto>>> GetUsers(CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(PageDto<ManagedUserDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetUsers(
+        [FromQuery] int? page = null,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        return Ok(await _users.GetUsersAsync(TenantId, cancellationToken));
+        if (page == null)
+            return Ok(await _users.GetUsersAsync(TenantId, cancellationToken));
+
+        return Ok(await _users.GetUsersPageAsync(TenantId, page.Value, pageSize, cancellationToken));
     }
 
     [HttpPost]

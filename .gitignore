@@ -4,3 +4,8 @@
 
 # The contract checker's packages (contracts/README.md)
 contracts/tools/node_modules/
+
+# README pictures: the SVGs are committed; PNG copies for slides are made locally
+# with "python docs/images/src/build_diagrams.py --png".
+docs/images/*.png
+docs/images/src/__pycache__/

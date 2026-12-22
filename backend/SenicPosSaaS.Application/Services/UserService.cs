@@ -1,4 +1,5 @@
 using SenicPosSaaS.Application.Common;
+using SenicPosSaaS.Application.DTOs;
 using SenicPosSaaS.Application.DTOs.Auth;
 using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Domain.Entities;
@@ -32,6 +33,28 @@ public class UserService : IUserService
             .OrderByDescending(u => u.IsActive)
             .ThenBy(u => u.Name)
             .Select(MapToDto);
+    }
+
+    public async Task<PageDto<ManagedUserDto>> GetUsersPageAsync(Guid tenantId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        // A shop has few accounts (the plan's max_users caps them), so the page is cut in memory.
+        var request = PageRequest.Normalize(page, pageSize);
+        var users = (await _users.FindAsync(u => u.TenantId == tenantId, cancellationToken)).ToList();
+        return new PageDto<ManagedUserDto>
+        {
+            // The id breaks ties, so a user cannot show up on two pages or on none.
+            Items = users
+                .OrderByDescending(u => u.IsActive)
+                .ThenBy(u => u.Name)
+                .ThenBy(u => u.Id)
+                .Skip(request.Skip)
+                .Take(request.PageSize)
+                .Select(MapToDto)
+                .ToList(),
+            Total = users.Count,
+            Page = request.Page,
+            PageSize = request.PageSize
+        };
     }
 
     public async Task<ManagedUserDto> CreateUserAsync(Guid tenantId, UserRole actingRole, CreateUserDto dto, CancellationToken cancellationToken = default)

@@ -112,6 +112,7 @@
     "quantity": "คงเหลือ",
     "minimumStock": "จุดสั่งซื้อ",
     "minimumStockHint": "แจ้งเตือนเมื่อคงเหลือถึงจำนวนนี้",
+    "description": "รายละเอียด",
     "status": "สถานะ",
     "active": "เปิดขาย",
     "inactive": "ปิดขาย",

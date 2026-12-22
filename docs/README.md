@@ -5,13 +5,13 @@
 โจทย์คือออกแบบและสร้าง **Backend API สำหรับระบบ POS SaaS** ที่มีฟีเจอร์:
 - Multi-tenant SaaS (tenant_id, row-level isolation)
 - Module หลัก: POS (orders, payments), Inventory, CRM & Loyalty, Analytics/Reports, Subscription Billing
-- ใช้ **.NET Core 10** + **C#** + **EF Core 10** + **SQL (PostgreSQL หรือ SQL Server)**
+- ใช้ **.NET Core 10** + **C#** + **EF Core 10** + **PostgreSQL 16** (ไม่รองรับ SQL Server)
 - Authentication: JWT + OAuth2.0
 - โครงสร้าง Clean Architecture (Entities → Application → Infrastructure → API)
 - Repository + Service Layer + Controller
 - API: REST (DTO + Swagger)
 - Logging: Serilog + OpenTelemetry
-- CI/CD: Docker + Kubernetes
+- CI/CD: Docker image → Jenkins → Harbor → Portainer (stack Docker Compose) หรือทางเลือก GitHub Actions → GHCR → Portainer ดู `deploy/README.md` (ไม่มี Kubernetes)
 - Migration + Seed Data
 
 ---
@@ -22,7 +22,7 @@
 3. ตัวอย่าง API Endpoint CRUD (พร้อม Validation)
 4. ตัวอย่าง SQL Schema (DDL) ที่ EF Core จะสร้าง
 5. ตัวอย่าง Unit Test ของ Service/Repository
-6. อธิบายวิธี Deploy บน Docker + K8s
+6. อธิบายวิธี Deploy เป็น Docker Compose stack บน Portainer ตาม `deploy/README.md`
 
 ---
 

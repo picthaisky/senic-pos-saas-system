@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { AxiosError, type AxiosResponse } from 'axios'
 import i18n from '@/i18n'
 import { renderApp } from '@/test/render-app'
 import { inventoryApi } from './api'
@@ -61,6 +62,50 @@ describe('importing items from a file', () => {
     expect(missing.getByText('3')).toBeInTheDocument()
     expect(errors.getByText('SKU A-001 ซ้ำกับแถว 2')).toBeInTheDocument()
     expect(dialog.getByRole('button', { name: t('import.saveNone') })).toBeDisabled()
+  })
+
+  it('names every field by its label, also one the example file leaves out', async () => {
+    const upload = vi.spyOn(inventoryApi, 'importFile').mockResolvedValueOnce({
+      totalRows: 1,
+      toCreate: 0,
+      toUpdate: 0,
+      stockNotChanged: 0,
+      applied: false,
+      errorCount: 1,
+      errors: [
+        {
+          row: 2,
+          code: 'import_too_long',
+          params: { column: 'description', max: 1000 },
+          message: 'description may have at most 1000 characters.',
+        },
+      ],
+    })
+    const dialog = await openImport()
+
+    choose(dialog, 'items.csv')
+
+    const errors = within(await dialog.findByRole('table', { name: t('import.errorList') }))
+    expect(errors.getByText('รายละเอียด ยาวได้ไม่เกิน 1000 ตัวอักษร')).toBeInTheDocument()
+    upload.mockRestore()
+  })
+
+  it('names a missing column by its label', async () => {
+    const response = {
+      status: 400,
+      data: { status: 400, code: 'import_missing_column', params: { column: 'name' } },
+    } as AxiosResponse
+    const upload = vi
+      .spyOn(inventoryApi, 'importFile')
+      .mockRejectedValueOnce(
+        new AxiosError('refused', 'ERR_BAD_REQUEST', undefined, undefined, response),
+      )
+    const dialog = await openImport()
+
+    choose(dialog, 'items.csv')
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('ไฟล์ไม่มีคอลัมน์ ชื่อสินค้า')
+    upload.mockRestore()
   })
 
   it('says why a file cannot be used at all', async () => {

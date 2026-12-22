@@ -4,7 +4,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Modal } from '@/components/ui'
 import i18n from '@/i18n'
-import { errorMessage } from '@/lib/api'
+import { errorMessage, getProblem, messageForCode } from '@/lib/api'
 import { downloadCsv } from '@/lib/export-csv'
 import { formatNumber } from '@/lib/format'
 import { toast } from '@/stores/toast'
@@ -26,14 +26,33 @@ const COLUMNS = [
   'minimumStock',
 ] as const
 
+/** The label of a field the server names in "column" (e.g. "sku"), or the name when it has none. */
+function columnLabel(column: string): string {
+  return i18n.exists(`inventory.${column}`)
+    ? String(i18n.t(`inventory.${column}` as never))
+    : column
+}
+
 /** The sentence for a row's error. "column" arrives as a field name and is shown as its label. */
 function rowError(error: ItemImportError): string {
   const key = `errors.${error.code}`
   if (!i18n.exists(key)) return error.message
-  const column = typeof error.params.column === 'string' ? error.params.column : null
-  const label =
-    column && i18n.exists(`inventory.${column}`) ? i18n.t(`inventory.${column}` as never) : column
-  return String(i18n.t(key as never, { ...error.params, column: label } as never))
+  const column = typeof error.params.column === 'string' ? columnLabel(error.params.column) : null
+  return String(i18n.t(key as never, { ...error.params, column } as never))
+}
+
+/** Why the whole file was refused. A column it lacks is named by its label, as in rowError. */
+function refusalMessage(error: unknown, fallback: string): string {
+  const problem = getProblem(error)
+  const column = problem?.params?.column
+  if (typeof column === 'string') {
+    const sentence = messageForCode(problem?.code, {
+      ...problem?.params,
+      column: columnLabel(column),
+    })
+    if (sentence) return sentence
+  }
+  return errorMessage(error, fallback)
 }
 
 export function ImportItemsModal({ onClose }: { onClose: () => void }) {
@@ -56,7 +75,7 @@ export function ImportItemsModal({ onClose }: { onClose: () => void }) {
     try {
       setResult(await inventoryApi.importFile(chosen, true))
     } catch (error) {
-      setRefusal(errorMessage(error, t('import.failed')))
+      setRefusal(refusalMessage(error, t('import.failed')))
     } finally {
       setChecking(false)
     }
@@ -82,7 +101,7 @@ export function ImportItemsModal({ onClose }: { onClose: () => void }) {
         setResult(done)
       }
     } catch (error) {
-      setRefusal(errorMessage(error, t('import.failed')))
+      setRefusal(refusalMessage(error, t('import.failed')))
     } finally {
       setSaving(false)
     }
