@@ -182,6 +182,7 @@ URL นี้คือกุญแจ ใครมีก็สั่ง redeploy
 
 อีกทางหนึ่งแทน workflow ของ GitHub Actions: GitHub → Jenkins → Harbor → Portainer ไฟล์ที่เกี่ยวข้องคือ `Jenkinsfile`
 และ `deploy/jenkins/` **ให้ GitHub หรือ Jenkins deploy ได้ทางเดียวเท่านั้น** (ดู "ย้ายมาใช้ Jenkins" ด้านล่าง)
+คู่มือทีละขั้น (ตั้ง job, เปิด deploy, ขึ้น release, ย้อนกลับ, แก้ปัญหา): [docs/jenkins-guide.th.md](../docs/jenkins-guide.th.md)
 
 ```text
 GitHub (push)
@@ -247,7 +248,7 @@ Jenkins, Harbor และ Portainer ใช้ชุดเดียวกับ s
 | Credential | `portainer-api-key-prod` | access token ของ user Jenkins ใน Portainer user นั้นต้องจัดการ stack ของ product นี้ได้ด้วย |
 | ตัวแปร | `SENIC_IMAGE_REGISTRY` | host ของ registry ตามด้วยชื่อ project เช่น `harbor.example.com/senic` |
 | ตัวแปร | `SENIC_PORTAINER_URL` | ที่อยู่ Portainer ภายในเครือข่าย |
-| ตัวแปร | `SENIC_DEPLOY_APPROVERS` | user ของ Jenkins ที่กด Deploy ได้ คั่นด้วย `,` **ต้องตั้งก่อนเปิด deploy** ไม่เช่นนั้น run fail ที่ขั้น Prepare |
+| ตัวแปร | `SENIC_DEPLOY_APPROVERS` | user หรือ group ของ Jenkins ที่กด Deploy ได้ คั่นด้วย `,` **ต้องตั้งก่อนเปิด deploy** ไม่เช่นนั้น run fail ที่ขั้น Prepare |
 | ตัวแปร | `SENIC_HEALTH_TIMEOUT_SECONDS` | เวลารอเวอร์ชันใหม่หลังสั่ง deploy (วินาที) ไม่ตั้ง: 900 |
 
 เฉพาะ product นี้ ตั้งที่ **Manage Jenkins > System > Global properties > Environment variables**:
@@ -298,7 +299,8 @@ image และ build layer ไม่ถูกลบเอง ดูขนาด
 
 ## การใช้งานประจำ
 
-- **Deploy**: merge เข้า `main` (เฉพาะเมื่อมีการแก้ใน `backend/`, `frontend/`, `deploy/` หรือ workflow) หรือกด **Run workflow** ที่ Actions → Deploy
+- **Deploy**: ใช้ทางเดียวที่เปิดไว้ — GitHub: merge เข้า `main` (เฉพาะเมื่อมีการแก้ใน `backend/`, `frontend/`, `deploy/` หรือ workflow) หรือกด **Run workflow** ที่ Actions → Deploy;
+  Jenkins: merge เข้า `main` แล้วคนใน `SENIC_DEPLOY_APPROVERS` กด **Deploy** ใน run นั้น (ทุก commit ของ `main` รวมที่แก้แค่เอกสาร) ดู [คู่มือ Jenkins](../docs/jenkins-guide.th.md)
 - **ดูว่ารันเวอร์ชันไหน**: เปิด `https://<โดเมน>/health` ดูค่า `version`
 - **เฝ้าระวัง**: ให้บริการตรวจจากภายนอกเรียก `https://<โดเมน>/health/ready` ซึ่งตอบ `503` เมื่อ API ต่อฐานข้อมูลไม่ได้
   (`/health` ตอบว่าปกติตราบที่ตัวแอปยังทำงาน จึงไม่พอสำหรับการแจ้งเตือน)
@@ -439,8 +441,8 @@ docker compose -p senicpos run --rm --entrypoint sh -v senicpos_db-backups:/rest
 
 ใช้เมื่อรุ่นที่เพิ่ง deploy มีปัญหา
 
-1. ใน Portainer แก้ตัวแปร `IMAGE_TAG` ของ stack เป็น tag ของรุ่นก่อนหน้า (`sha-...` ดูได้จากประวัติของ workflow Deploy
-   หรือจากชื่อไฟล์ `predeploy-*`) แล้วกด **Pull and redeploy**
+1. ใน Portainer แก้ตัวแปร `IMAGE_TAG` ของ stack เป็น tag ของรุ่นก่อนหน้า (`sha-...` ดูได้จากบรรทัด `Before:` ใน log ของ run Jenkins ล่าสุด,
+   ประวัติของ workflow Deploy หรือชื่อไฟล์ `predeploy-*`; release ที่ build ก่อนย้ายมา Harbor ต้องตั้ง `IMAGE_REGISTRY` กลับด้วย) แล้วกด **Pull and redeploy**
 2. เปิด `/health` ดูว่า `version` เป็นรุ่นเก่าแล้ว และรัน smoke test
 3. Revert commit ที่มีปัญหาใน `main` ด้วย ไม่เช่นนั้นการ deploy ครั้งถัดไปจะนำรุ่นที่มีปัญหากลับมา
 

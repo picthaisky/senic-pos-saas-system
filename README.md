@@ -314,6 +314,7 @@ Jenkins ไม่รัน contract check และ e2e ของทั้ง st
 | [frontend/README.md](frontend/README.md) | Setup, โหมดจำลอง, พฤติกรรมออฟไลน์, ข้อตกลงของโค้ด |
 | [backend/README.md](backend/README.md) | Setup, การ login, การตั้งค่า |
 | [deploy/README.md](deploy/README.md) | Production stack, GitHub Actions, Jenkins, backup และการย้อนกลับ |
+| [docs/jenkins-guide.th.md](docs/jenkins-guide.th.md) | คู่มือ Jenkins: ตั้ง job, Harbor และ Portainer, เปิด deploy, ขึ้น release, ย้อนกลับ, แก้ปัญหา |
 | [contracts/](contracts/) | Contract กับ senic-tenants-platform |
 | [docs/images/src/](docs/images/src/) | สคริปต์สร้างภาพใน README (`python docs/images/src/build_diagrams.py`) |
 
