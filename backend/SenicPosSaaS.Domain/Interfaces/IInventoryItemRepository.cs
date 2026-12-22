@@ -27,4 +27,7 @@ public interface IInventoryItemRepository : IRepository<InventoryItem>
     Task<bool> HasSalesAsync(Guid itemId, CancellationToken cancellationToken = default);
 
     Task<IEnumerable<InventoryItem>> GetLowStockItemsAsync(Guid tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>One page of <see cref="GetLowStockItemsAsync"/>, in the same order (fewest first).</summary>
+    Task<PagedList<InventoryItem>> GetLowStockPageAsync(Guid tenantId, int skip, int take, CancellationToken cancellationToken = default);
 }

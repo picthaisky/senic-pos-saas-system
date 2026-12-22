@@ -18,4 +18,6 @@ public interface IInventoryItemService
     Task<InventoryItemDto?> UpdateInventoryItemAsync(Guid id, UpdateInventoryItemDto dto, CancellationToken cancellationToken = default);
     Task<bool> DeleteInventoryItemAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IEnumerable<InventoryItemDto>> GetLowStockItemsAsync(Guid tenantId, CancellationToken cancellationToken = default);
+    /// <summary>One page of the low-stock items, fewest first; page and page size are brought into range.</summary>
+    Task<PageDto<InventoryItemDto>> GetLowStockItemsPageAsync(Guid tenantId, int page, int pageSize, CancellationToken cancellationToken = default);
 }

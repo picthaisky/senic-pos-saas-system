@@ -4,6 +4,7 @@ using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.DTOs.InventoryItem;
 using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Application.Services;
+using SenicPosSaaS.Domain.Common;
 using SenicPosSaaS.Domain.Entities;
 using SenicPosSaaS.Domain.Interfaces;
 
@@ -218,5 +219,38 @@ public class InventoryItemServiceTests
         result.All(i => i.Quantity <= i.MinimumStock).Should().BeTrue();
         
         _mockRepository.Verify(r => r.GetLowStockItemsAsync(tenantId, default), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(3, 5, 3, 5, 10)]
+    [InlineData(0, 100000, 1, 200, 0)]
+    [InlineData(-4, 0, 1, 1, 0)]
+    public async Task GetLowStockItemsPageAsync_BringsThePageIntoRange_AndReportsTheTotal(
+        int page, int pageSize, int expectedPage, int expectedPageSize, int expectedSkip)
+    {
+        var tenantId = Guid.NewGuid();
+        var item = new InventoryItem
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Sku = "LOW-001",
+            Name = "Low Stock Item",
+            Quantity = 1,
+            MinimumStock = 5,
+            Price = 100m,
+            Cost = 50m,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        };
+        _mockRepository.Setup(r => r.GetLowStockPageAsync(tenantId, expectedSkip, expectedPageSize, default))
+            .ReturnsAsync(new PagedList<InventoryItem>([item], 42));
+
+        var result = await _service.GetLowStockItemsPageAsync(tenantId, page, pageSize);
+
+        result.Page.Should().Be(expectedPage);
+        result.PageSize.Should().Be(expectedPageSize);
+        result.Total.Should().Be(42);
+        result.Items.Should().ContainSingle().Which.Id.Should().Be(item.Id);
+        _mockRepository.Verify(r => r.GetLowStockPageAsync(tenantId, expectedSkip, expectedPageSize, default), Times.Once);
     }
 }

@@ -92,9 +92,20 @@ public class InventoryItemRepository : Repository<InventoryItem>, IInventoryItem
 
     public async Task<IEnumerable<InventoryItem>> GetLowStockItemsAsync(Guid tenantId, CancellationToken cancellationToken = default)
     {
-        return await _dbSet
-            .Where(i => i.TenantId == tenantId && i.Quantity <= i.MinimumStock && i.IsActive)
+        return await LowStock(tenantId)
             .OrderBy(i => i.Quantity)
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<PagedList<InventoryItem>> GetLowStockPageAsync(Guid tenantId, int skip, int take, CancellationToken cancellationToken = default)
+    {
+        var query = LowStock(tenantId);
+        var total = await query.CountAsync(cancellationToken);
+        // The id breaks ties, so a row cannot show up on two pages or on none.
+        var items = await query.OrderBy(i => i.Quantity).ThenBy(i => i.Id).Skip(skip).Take(take).ToListAsync(cancellationToken);
+        return new PagedList<InventoryItem>(items, total);
+    }
+
+    private IQueryable<InventoryItem> LowStock(Guid tenantId) =>
+        _dbSet.Where(i => i.TenantId == tenantId && i.Quantity <= i.MinimumStock && i.IsActive);
 }

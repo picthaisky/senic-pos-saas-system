@@ -2,13 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using SenicPosSaaS.Application.DTOs;
+using SenicPosSaaS.Application.DTOs.Auth;
 using SenicPosSaaS.Application.DTOs.Customer;
 using SenicPosSaaS.Application.DTOs.InventoryItem;
 using SenicPosSaaS.Application.DTOs.Order;
 
 namespace SenicPosSaaS.Tests.Api;
 
-/// <summary>Paging and sorting of the item, customer and order lists (asked for with <c>page</c>).</summary>
+/// <summary>Paging and sorting of the item, low-stock, customer, order and user lists (asked for with <c>page</c>).</summary>
 public class PagingApiTests : IClassFixture<ApiFactory>
 {
     private readonly ApiFactory _factory;
@@ -127,6 +128,8 @@ public class PagingApiTests : IClassFixture<ApiFactory>
         (await GetAsync<List<InventoryItemDto>>(client, $"/api/inventory?search={marker}")).Should().ContainSingle();
         (await GetAsync<List<CustomerDto>>(client, "/api/customers")).Should().NotBeNull();
         (await GetAsync<List<OrderDto>>(client, "/api/orders")).Should().NotBeNull();
+        (await GetAsync<List<InventoryItemDto>>(client, "/api/inventory/low-stock")).Should().NotBeNull();
+        (await GetAsync<List<ManagedUserDto>>(client, "/api/users")).Should().NotBeEmpty();
     }
 
     [Fact]
@@ -143,6 +146,100 @@ public class PagingApiTests : IClassFixture<ApiFactory>
         var categories = (await GetAsync<List<string>>(client, "/api/inventory/categories")).Where(c => c.StartsWith(marker)).ToList();
 
         categories.Should().Equal($"{marker}-drinks", $"{marker}-snacks");
+    }
+
+    // ---------- Low stock ----------
+
+    [Fact]
+    public async Task LowStock_Pages_MatchTheWholeList_FewestFirst()
+    {
+        var marker = Marker();
+        var low = new List<Guid>();
+        // Same quantity for all: only the tie-breaker keeps the pages from overlapping.
+        for (var n = 0; n < 3; n++)
+            low.Add((await _factory.AddItemAsync(ApiFactory.TenantA, $"{marker} Low", 10, 2, minimumStock: 5)).Id);
+        low.Add((await _factory.AddItemAsync(ApiFactory.TenantA, $"{marker} Empty", 10, 0, minimumStock: 5)).Id);
+        var plenty = await _factory.AddItemAsync(ApiFactory.TenantA, $"{marker} Plenty", 10, 50, minimumStock: 5);
+        var hidden = await _factory.AddItemAsync(ApiFactory.TenantA, $"{marker} Hidden", 10, 0, minimumStock: 5, isActive: false);
+        var owner = await _factory.SignInAsync("owner@a.test");
+
+        // The unpaged list is the reference: other tests may have added low items to this shop too.
+        var all = await GetAsync<List<InventoryItemDto>>(owner, "/api/inventory/low-stock");
+
+        var seen = new List<InventoryItemDto>();
+        PageDto<InventoryItemDto> page;
+        var number = 1;
+        do
+        {
+            page = await GetAsync<PageDto<InventoryItemDto>>(owner, $"/api/inventory/low-stock?page={number}&pageSize=2");
+            page.Total.Should().Be(all.Count);
+            page.Page.Should().Be(number++);
+            page.PageSize.Should().Be(2);
+            seen.AddRange(page.Items);
+        } while (page.Items.Count > 0);
+
+        seen.Select(i => i.Id).Should().BeEquivalentTo(all.Select(i => i.Id)).And.OnlyHaveUniqueItems();
+        seen.Select(i => i.Id).Should().Contain(low).And.NotContain(plenty.Id).And.NotContain(hidden.Id);
+        seen.Select(i => i.Quantity).Should().BeInAscendingOrder("the emptiest items come first");
+
+        var clamped = await GetAsync<PageDto<InventoryItemDto>>(owner, "/api/inventory/low-stock?page=0&pageSize=100000");
+        clamped.Page.Should().Be(1);
+        clamped.PageSize.Should().Be(PageRequest.MaxPageSize);
+    }
+
+    [Fact]
+    public async Task LowStock_Paged_IsForManagersOnly_AndStaysInsideTheTenant()
+    {
+        var marker = Marker();
+        await _factory.AddItemAsync(ApiFactory.TenantB, $"{marker} Theirs", 10, 0, minimumStock: 5);
+
+        var cashier = await _factory.SignInAsync("cashier@a.test");
+        (await cashier.GetAsync("/api/inventory/low-stock?page=1")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var owner = await _factory.SignInAsync("owner@a.test");
+        var page = await GetAsync<PageDto<InventoryItemDto>>(owner, $"/api/inventory/low-stock?page=1&pageSize={PageRequest.MaxPageSize}");
+        page.Items.Should().NotContain(i => i.Name.StartsWith(marker));
+    }
+
+    // ---------- Users ----------
+
+    [Fact]
+    public async Task Users_Pages_MatchTheWholeList_ActiveFirst()
+    {
+        var owner = await _factory.SignInAsync("owner@a.test");
+        var all = await GetAsync<List<ManagedUserDto>>(owner, "/api/users");
+        all.Count.Should().BeGreaterThan(2, "the seed gives the shop several accounts, so there is more than one page");
+
+        var seen = new List<ManagedUserDto>();
+        PageDto<ManagedUserDto> page;
+        var number = 1;
+        do
+        {
+            page = await GetAsync<PageDto<ManagedUserDto>>(owner, $"/api/users?page={number}&pageSize=2");
+            page.Total.Should().Be(all.Count);
+            page.Page.Should().Be(number++);
+            page.PageSize.Should().Be(2);
+            seen.AddRange(page.Items);
+        } while (page.Items.Count > 0);
+
+        seen.Select(u => u.Id).Should().BeEquivalentTo(all.Select(u => u.Id)).And.OnlyHaveUniqueItems();
+        seen.Select(u => u.IsActive).Should().BeInDescendingOrder("active accounts come first");
+
+        var clamped = await GetAsync<PageDto<ManagedUserDto>>(owner, "/api/users?page=0&pageSize=100000");
+        clamped.Page.Should().Be(1);
+        clamped.PageSize.Should().Be(PageRequest.MaxPageSize);
+        clamped.Items.Should().HaveCount(all.Count);
+    }
+
+    [Fact]
+    public async Task Users_Paged_IsForManagersOnly_AndStaysInsideTheTenant()
+    {
+        var cashier = await _factory.SignInAsync("cashier@a.test");
+        (await cashier.GetAsync("/api/users?page=1")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var owner = await _factory.SignInAsync("owner@a.test");
+        var page = await GetAsync<PageDto<ManagedUserDto>>(owner, $"/api/users?page=1&pageSize={PageRequest.MaxPageSize}");
+        page.Items.Should().OnlyContain(u => u.Email.EndsWith("@a.test"));
     }
 
     // ---------- Customers ----------

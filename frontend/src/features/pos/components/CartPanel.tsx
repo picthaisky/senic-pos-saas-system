@@ -128,14 +128,27 @@ export function CartPanel() {
       aria-label={t('pos.cart')}
       className="flex min-h-0 flex-col rounded-xl border border-border bg-surface shadow-sm"
     >
-      <header className="flex items-center justify-between border-b border-border px-5 py-4">
+      <header className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
         <h2 className="text-lg font-semibold">{t('pos.cart')}</h2>
-        <span
-          aria-label={t('pos.itemCount', { count: totals.itemCount })}
-          className="flex h-7 min-w-7 items-center justify-center rounded-full bg-primary px-2 text-sm font-semibold text-primary-fg tabular-nums"
-        >
-          {totals.itemCount}
-        </span>
+        <div className="flex items-center gap-2">
+          {/* In the header, not under checkout: the bottom of the panel is below the fold on a tablet. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-danger"
+            disabled={isEmpty}
+            onClick={() => setConfirmingClear(true)}
+          >
+            <Trash2 className="size-4" aria-hidden="true" />
+            {t('pos.clearCart')}
+          </Button>
+          <span
+            aria-label={t('pos.itemCount', { count: totals.itemCount })}
+            className="flex h-7 min-w-7 items-center justify-center rounded-full bg-primary px-2 text-sm font-semibold text-primary-fg tabular-nums"
+          >
+            {totals.itemCount}
+          </span>
+        </div>
       </header>
 
       <div className="min-h-32 flex-1 overflow-y-auto px-5">
@@ -354,9 +367,6 @@ export function CartPanel() {
         >
           {!sale.isPending && <CreditCard className="size-5" />}
           {t('pos.checkout')}
-        </Button>
-        <Button variant="secondary" disabled={isEmpty} onClick={() => setConfirmingClear(true)}>
-          {t('pos.clearCart')}
         </Button>
       </div>
 

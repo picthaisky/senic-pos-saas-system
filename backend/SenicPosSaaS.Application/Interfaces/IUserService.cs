@@ -1,3 +1,4 @@
+using SenicPosSaaS.Application.DTOs;
 using SenicPosSaaS.Application.DTOs.Auth;
 using SenicPosSaaS.Domain.Enums;
 
@@ -12,6 +13,9 @@ namespace SenicPosSaaS.Application.Interfaces;
 public interface IUserService
 {
     Task<IEnumerable<ManagedUserDto>> GetUsersAsync(Guid tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>One page of <see cref="GetUsersAsync"/>, in the same order; page and page size are brought into range.</summary>
+    Task<PageDto<ManagedUserDto>> GetUsersPageAsync(Guid tenantId, int page, int pageSize, CancellationToken cancellationToken = default);
 
     /// <param name="actingRole">The role of whoever is making the change.</param>
     Task<ManagedUserDto> CreateUserAsync(Guid tenantId, UserRole actingRole, CreateUserDto dto, CancellationToken cancellationToken = default);

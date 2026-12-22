@@ -5,13 +5,13 @@
 This is a comprehensive **Multi-Tenant POS SaaS Backend API** built with:
 - **.NET 10** (C#)
 - **Entity Framework Core 10**
-- **PostgreSQL** (primary) / **SQL Server** (optional)
+- **PostgreSQL 16** (the only supported database)
 - **Clean Architecture** (Domain → Application → Infrastructure → API)
 - **Repository Pattern** + **Service Layer**
 - **RESTful API** with Swagger/OpenAPI
 - **JWT Authentication** ready
 - **Serilog** for logging
-- **Docker** & **Kubernetes** support
+- **Docker** images, deployed as a Docker Compose stack on Portainer
 
 ## 🏗️ Project Structure
 
@@ -103,8 +103,7 @@ SenicPosSaaS/
 - Dependency Injection (DI)
 - Swagger/OpenAPI documentation
 - Structured logging with Serilog
-- Docker containerization
-- Kubernetes deployment manifests
+- Docker containerization (production: Docker Compose stack on Portainer)
 - Health check endpoints
 
 ## 📊 Database Schema
@@ -148,9 +147,8 @@ SenicPosSaaS/
 
 ### Prerequisites
 - .NET 10 SDK
-- PostgreSQL 16+ or SQL Server 2019+
+- PostgreSQL 16
 - Docker (optional)
-- Kubernetes cluster (optional)
 
 ### Local Development
 
@@ -184,7 +182,7 @@ dotnet ef database update --project SenicPosSaaS.Infrastructure --startup-projec
 ```
 After changing an entity, add a migration with
 `dotnet ef migrations add <Name> --project SenicPosSaaS.Infrastructure`.
-Migrations target PostgreSQL; the SQL Server option has none yet.
+Migrations target PostgreSQL, the only supported database.
 
 The API will be available at:
 - `dotnet run`: `http://localhost:5247` (Swagger UI at `/swagger`)
@@ -235,32 +233,13 @@ This will start:
 - API: `http://localhost:5000`
 - Swagger: `http://localhost:5000/swagger`
 
-### Kubernetes Deployment
+### Production Deployment
 
-1. **Create namespace**
-```bash
-kubectl apply -f k8s/namespace.yaml
-```
-
-2. **Deploy PostgreSQL**
-```bash
-kubectl apply -f k8s/postgres.yaml
-```
-
-3. **Deploy API**
-```bash
-# Build and tag the Docker image
-docker build -t senicpos-api:latest .
-
-# Apply Kubernetes manifests
-kubectl apply -f k8s/deployment.yaml
-```
-
-4. **Check status**
-```bash
-kubectl get pods -n senicpos
-kubectl get services -n senicpos
-```
+Production is the Docker Compose stack in `deploy/docker-compose.yml` (PostgreSQL 16, API, web,
+backups) running on Portainer. Releases go through Jenkins (`Jenkinsfile`: GitHub → Jenkins →
+Harbor → Portainer) or, as the alternative, GitHub Actions (`.github/workflows/deploy.yml`:
+images on GHCR → Portainer), never both at once. See [`deploy/README.md`](../deploy/README.md).
+There is no Kubernetes deployment; the manifests in `k8s/` are not maintained.
 
 ## 📡 API Endpoints
 
@@ -359,7 +338,7 @@ Content-Type: application/json
 
 3. **Data Protection**
    - Connection strings in environment variables
-   - Secrets management with Kubernetes secrets
+   - Secrets as Portainer stack variables (see `deploy/stack.env.example`), never in the repository
    - Encrypted data at rest and in transit
 
 ## 📈 Performance Considerations
@@ -368,36 +347,17 @@ Content-Type: application/json
 - **Async/Await**: All I/O operations are asynchronous
 - **Connection Pooling**: EF Core handles connection pooling
 - **Caching**: Ready for Redis integration
-- **Horizontal Scaling**: Kubernetes HPA configured
+- **Scaling**: the API runs as a single instance (it migrates the database on startup)
 
-## 🔄 CI/CD Pipeline (Recommended)
+## 🔄 CI/CD Pipeline
 
-```yaml
-# Example GitHub Actions workflow
-name: Build and Deploy
+| Pipeline | Runs | Does |
+| --- | --- | --- |
+| `Jenkinsfile` | Jenkins | Checks and tests (backend against a throwaway PostgreSQL 16), images to Harbor on `main`, approved deploy to Portainer, waits for `/health` |
+| `.github/workflows/ci.yml` | Every pull request | Backend tests, frontend checks, contract check, deploy-file tests, full-stack e2e |
+| `.github/workflows/deploy.yml` | Push to `main` (alternative to Jenkins) | Images to GHCR, Portainer redeploy, waits for `/health`, smoke test |
 
-on:
-  push:
-    branches: [ main ]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v3
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v3
-      with:
-        dotnet-version: 10.0.x
-    - name: Restore dependencies
-      run: dotnet restore
-    - name: Build
-      run: dotnet build --no-restore
-    - name: Test
-      run: dotnet test --no-build --verbosity normal
-    - name: Build Docker image
-      run: docker build -t senicpos-api:${{ github.sha }} .
-```
+Details: [`deploy/README.md`](../deploy/README.md).
 
 ## 📚 Additional Resources
 
@@ -405,7 +365,7 @@ jobs:
 - [Entity Framework Core](https://learn.microsoft.com/en-us/ef/core/)
 - [Clean Architecture](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html)
 - [Docker Documentation](https://docs.docker.com/)
-- [Kubernetes Documentation](https://kubernetes.io/docs/)
+- [Portainer Documentation](https://docs.portainer.io/)
 
 ## 🤝 Contributing
 

@@ -155,6 +155,19 @@ public class InventoryItemService : IInventoryItemService
         return items.Select(MapToDto);
     }
 
+    public async Task<PageDto<InventoryItemDto>> GetLowStockItemsPageAsync(Guid tenantId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var request = PageRequest.Normalize(page, pageSize);
+        var result = await _repository.GetLowStockPageAsync(tenantId, request.Skip, request.PageSize, cancellationToken);
+        return new PageDto<InventoryItemDto>
+        {
+            Items = result.Items.Select(MapToDto).ToList(),
+            Total = result.Total,
+            Page = request.Page,
+            PageSize = request.PageSize
+        };
+    }
+
     private static InventoryItemDto MapToDto(InventoryItem item)
     {
         return new InventoryItemDto

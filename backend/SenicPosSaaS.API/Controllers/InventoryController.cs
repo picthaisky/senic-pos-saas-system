@@ -157,13 +157,23 @@ public class InventoryController : TenantControllerBase
         return Ok(item);
     }
 
+    /// <summary>
+    /// Active items at or below their minimum stock, fewest first. With <paramref name="page"/> the
+    /// answer is one page (<see cref="PageDto{T}"/>); without it, the whole list as an array, which
+    /// is kept for clients written before paging.
+    /// </summary>
     [HttpGet("low-stock")]
     [Authorize(Roles = Roles.Managers)]
-    [ProducesResponseType(typeof(IEnumerable<InventoryItemDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<IEnumerable<InventoryItemDto>>> GetLowStockItems(CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(PageDto<InventoryItemDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetLowStockItems(
+        [FromQuery] int? page = null,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var items = await _inventoryService.GetLowStockItemsAsync(TenantId, cancellationToken);
-        return Ok(items);
+        if (page == null)
+            return Ok(await _inventoryService.GetLowStockItemsAsync(TenantId, cancellationToken));
+
+        return Ok(await _inventoryService.GetLowStockItemsPageAsync(TenantId, page.Value, pageSize, cancellationToken));
     }
 
     [HttpPost]
