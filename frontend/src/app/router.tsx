@@ -1,11 +1,13 @@
 import type { ComponentType } from 'react'
-import { Navigate, type RouteObject } from 'react-router'
+import type { RouteObject } from 'react-router'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { NotFound } from '@/components/layout/NotFound'
+import { RequireFeature } from '@/components/layout/NotInPlan'
 import { RouteError } from '@/components/layout/RouteError'
 import { PageSpinner } from '@/components/ui'
 import { RequireAuth, RequireRole, StartRedirect } from '@/features/auth/components/guards'
-import { LoginPage } from '@/features/auth/pages/LoginPage'
-import { HOME_PATH, LOGIN_PATH, NAV_ITEMS, RECOVERY_PATH, SUPPORT_PATH } from './navigation'
+import { LOGIN_PATH, NAV_ITEMS, type NavItem, RECOVERY_PATH, SUPPORT_PATH } from './navigation'
+import { TitledPages } from './page-title'
 
 // Each page is its own chunk, downloaded the first time the route is opened.
 const pages: Record<string, () => Promise<{ Component: ComponentType }>> = {
@@ -40,23 +42,36 @@ const pages: Record<string, () => Promise<{ Component: ComponentType }>> = {
     })),
 }
 
+/** The page itself, or a word about the plan where the shop's plan leaves its feature out. */
+function pageOf({ path, feature, labelKey }: NavItem): RouteObject {
+  const page: RouteObject = { path, lazy: pages[path] }
+  return feature
+    ? { element: <RequireFeature feature={feature} labelKey={labelKey} />, children: [page] }
+    : page
+}
+
 // Exported as plain route objects so tests can mount them in a memory router.
 export const routes: RouteObject[] = [
   {
-    // Shown while the first page chunk downloads.
+    element: <TitledPages />,
     // For a failure outside the signed-in layout (the sign-in page, the layout itself).
     errorElement: (
-      <div className="flex min-h-screen">
+      <div className="flex min-h-dvh">
         <RouteError />
       </div>
     ),
+    // Shown while the first page chunk downloads.
     hydrateFallbackElement: (
-      <div className="flex min-h-screen">
+      <div className="flex min-h-dvh">
         <PageSpinner />
       </div>
     ),
     children: [
-      { path: LOGIN_PATH, element: <LoginPage /> },
+      {
+        path: LOGIN_PATH,
+        lazy: () =>
+          import('@/features/auth/pages/LoginPage').then((m) => ({ Component: m.LoginPage })),
+      },
       {
         path: RECOVERY_PATH,
         lazy: () =>
@@ -80,15 +95,15 @@ export const routes: RouteObject[] = [
                   { index: true, element: <StartRedirect /> },
                   ...NAV_ITEMS.map((item) => ({
                     element: <RequireRole roles={item.roles} notForSupport={item.notForSupport} />,
-                    children: [{ path: item.path, lazy: pages[item.path] }],
+                    children: [pageOf(item)],
                   })),
+                  { path: '*', element: <NotFound /> },
                 ],
               },
             ],
           },
         ],
       },
-      { path: '*', element: <Navigate to={HOME_PATH} replace /> },
     ],
   },
 ]

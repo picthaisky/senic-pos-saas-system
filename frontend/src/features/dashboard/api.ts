@@ -1,6 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { toIsoDate } from '@/lib/format'
 
 // Shapes from docs/API_REFERENCE.md §6.
 
@@ -29,20 +28,13 @@ export interface DashboardSummary {
 
 export const DASHBOARD_KEY = ['dashboard'] as const
 
-/** Summary for the last `days` days, today included. */
-export function useDashboardSummary(days: number) {
+/** Both days included, as `YYYY-MM-DD`. */
+export function useDashboardSummary({ from, to }: { from: string; to: string }) {
   return useQuery({
-    queryKey: [...DASHBOARD_KEY, 'summary', days],
-    queryFn: () => {
-      const to = new Date()
-      const from = new Date(to)
-      from.setDate(to.getDate() - (days - 1))
-      return api
-        .get<DashboardSummary>('/dashboard/summary', {
-          params: { from: toIsoDate(from), to: toIsoDate(to) },
-        })
-        .then((r) => r.data)
-    },
+    // The dates and not "7 days": a page left open over midnight then asks for the new day.
+    queryKey: [...DASHBOARD_KEY, 'summary', from, to],
+    queryFn: () =>
+      api.get<DashboardSummary>('/dashboard/summary', { params: { from, to } }).then((r) => r.data),
     placeholderData: keepPreviousData,
   })
 }

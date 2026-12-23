@@ -1,199 +1,134 @@
-import { useQuery } from '@tanstack/react-query'
-import { CloudOff, Package, ScanBarcode, Search } from 'lucide-react'
-import { type FormEvent, useEffect, useState } from 'react'
+import { CloudOff } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, ErrorState, Input, PageSpinner } from '@/components/ui'
-import type { InventoryItem } from '@/features/inventory/types'
-import { formatCurrency, formatDateTime, formatNumber } from '@/lib/format'
+import { ShellActions } from '@/components/layout/ShellActions'
+import { PHONE_QUERY, useMediaQuery } from '@/components/ui'
+import { formatDateTime } from '@/lib/format'
 import { useNetworkStore } from '@/stores/network'
-import { toast } from '@/stores/toast'
-import { useCartStore } from '../cart-store'
+import { CartBar } from '../components/CartBar'
 import { CartPanel } from '../components/CartPanel'
-import { findByBarcode, searchProducts, syncCatalog } from '../offline/catalog'
-import { RestoreQueueButton } from '../components/RestoreQueueButton'
-import { protectStorage } from '../offline/storage'
+import { CartSheet } from '../components/CartSheet'
+import { CustomerPicker } from '../components/CustomerPicker'
+import { PaymentDialog } from '../components/PaymentDialog'
+import { ProductGrid } from '../components/ProductGrid'
+import { SearchBox } from '../components/SearchBox'
+import { TillAnnouncer } from '../components/TillAnnouncer'
+import { TillNotices } from '../components/TillNotices'
+import { useCatalog } from '../offline/catalog'
+import { useTillStore } from '../till-store'
+import { focusSearch, hasMouse, usePaymentOpen, useTillUi } from '../till-ui'
+import { useTill } from '../useTill'
+import { useTillSettings } from '../useTillSettings'
 
+/**
+ * The selling screen: the products beside the cart, and on a phone above a bar with the total,
+ * which opens the cart. It fills the window and only the products and the lines of the cart
+ * scroll, so the total and the button to pay are always in view.
+ */
 export function PosPage() {
   const { t } = useTranslation()
-  const addItem = useCartStore((state) => state.addItem)
-  const online = useNetworkStore((state) => state.online)
+  const phone = useMediaQuery(PHONE_QUERY)
+  const [text, setText] = useState('')
+  const [category, setCategory] = useState<string | null>(null)
+  const paymentOpen = usePaymentOpen()
+  const sheetOpen = useTillUi((state) => state.cartOpen) && phone && !paymentOpen
+  const phase = useTillStore((state) => state.phase)
+  const lastPhase = useRef(phase)
 
-  const [barcode, setBarcode] = useState('')
-  const [scanning, setScanning] = useState(false)
-  const [searchText, setSearchText] = useState('')
-  /** The submitted search; results are only fetched once the cashier presses Enter or Search. */
-  const [query, setQuery] = useState('')
+  useTill()
 
-  // Keep the offline copy of the catalog fresh: when the POS opens and when the network returns.
+  // The next bill starts with a scan or a search.
   useEffect(() => {
-    if (online) void syncCatalog()
-  }, [online])
+    if (lastPhase.current === 'done' && phase === 'selling' && hasMouse()) focusSearch()
+    lastPhase.current = phase
+  }, [phase])
 
-  // Before the first offline sale, not after: ask the browser to keep what the till stores.
-  useEffect(() => void protectStorage(), [])
-
-  const results = useQuery({
-    // `online` is part of the key so results are looked up again when the connection changes.
-    queryKey: ['pos', 'search', query, online],
-    queryFn: () => searchProducts(query),
-    enabled: query !== '',
-    // Run even when the browser is offline: the lookup falls back to the local catalog.
-    networkMode: 'always',
-    staleTime: 0,
-  })
-
-  function addToCart(item: InventoryItem) {
-    if (!addItem(item)) toast.error(t('pos.outOfStockNamed', { name: item.name }))
+  function search(value: string) {
+    setText(value)
+    // Typing looks in the whole shop; a category pressed afterwards narrows what was found.
+    if (value) setCategory(null)
+  }
+  function searchByName() {
+    useTillUi.setState({ cartOpen: false })
+    search('')
+    // After the cart sheet is gone: behind it nothing can have the focus.
+    setTimeout(focusSearch)
   }
 
-  async function handleScan(event: FormEvent) {
-    event.preventDefault()
-    const code = barcode.trim()
-    if (!code) return
-    setScanning(true)
-    try {
-      const { result: item } = await findByBarcode(code)
-      if (item) {
-        addToCart(item)
-        setBarcode('')
-      } else {
-        toast.error(t('pos.barcodeNotFound', { barcode: code }))
-      }
-    } catch {
-      toast.error(t('common.error'))
-    } finally {
-      setScanning(false)
-    }
-  }
-
-  function handleSearch(event: FormEvent) {
-    event.preventDefault()
-    setQuery(searchText.trim())
-  }
+  // In one place only: behind a dialog a notice is not seen, and nothing there is read out.
+  const news = (
+    <>
+      <TillNotices className="px-3 pt-2 pb-1 md:px-4" onSearchByName={searchByName} />
+      <TillAnnouncer />
+    </>
+  )
 
   return (
-    <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_24rem]">
-      <div className="flex min-w-0 flex-col gap-4">
-        <h1 className="sr-only">{t('nav.pos')}</h1>
-        <Card>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <form onSubmit={handleScan} className="flex items-end gap-2">
-              <div className="flex-1">
-                <Input
-                  label={t('pos.scanBarcode')}
-                  placeholder={t('pos.scanPlaceholder')}
-                  value={barcode}
-                  onChange={(event) => setBarcode(event.target.value)}
-                  autoFocus
-                  autoComplete="off"
-                />
-              </div>
-              <Button
-                type="submit"
-                size="icon"
-                loading={scanning}
-                aria-label={t('pos.scanBarcode')}
-              >
-                {!scanning && <ScanBarcode className="size-5" />}
-              </Button>
-            </form>
-            <form onSubmit={handleSearch} className="flex items-end gap-2">
-              <div className="flex-1">
-                <Input
-                  label={t('pos.searchProducts')}
-                  type="search"
-                  placeholder={t('inventory.searchPlaceholder')}
-                  value={searchText}
-                  onChange={(event) => setSearchText(event.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-              <Button type="submit" size="icon" variant="secondary" aria-label={t('common.search')}>
-                <Search className="size-5" />
-              </Button>
-            </form>
-          </div>
-        </Card>
-
-        {query !== '' && (
-          <Card title={t('pos.results')}>
-            {results.isPending ? (
-              <PageSpinner />
-            ) : results.isError ? (
-              <ErrorState message={t('common.loadFailed')} />
-            ) : (
-              <>
-                {results.data.source === 'local' && (
-                  <p className="mb-3 flex items-center gap-2 rounded-lg bg-warning/15 px-3 py-2 text-sm">
-                    <CloudOff className="size-4 shrink-0 text-warning" aria-hidden="true" />
-                    <span className="flex flex-col">
-                      <span>{t('offline.localResults')}</span>
-                      <span className="text-muted">
-                        {results.data.syncedAt
-                          ? t('offline.catalogSyncedAt', {
-                              time: formatDateTime(results.data.syncedAt),
-                            })
-                          : t('offline.catalogNeverSynced')}
-                      </span>
-                    </span>
-                  </p>
-                )}
-                {results.data.result.length === 0 ? (
-                  <p className="py-8 text-center text-muted">{t('pos.noResults', { query })}</p>
-                ) : (
-                  <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-                    {results.data.result.map((item) => (
-                      <li key={item.id}>
-                        <ProductCard item={item} onAdd={() => addToCart(item)} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </Card>
-        )}
-
-        {/* For a device that replaces a broken one: its waiting sales come from a backup file. */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
-          <span>{t('offline.restore.hint')}</span>
-          <RestoreQueueButton variant="ghost" />
+    <div data-toasts="top" className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <h1 className="sr-only">{t('nav.pos')}</h1>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center gap-2 px-3 py-2 md:px-4">
+          <SearchBox text={text} onText={search} />
+          <ShellActions />
         </div>
+        {!sheetOpen && !paymentOpen && news}
+        <Strips />
+        <ProductGrid
+          text={text}
+          onClearText={() => search('')}
+          category={category}
+          onCategory={setCategory}
+        />
       </div>
 
-      <CartPanel />
+      {phone ? (
+        <CartBar />
+      ) : (
+        <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l border-border bg-surface lg:w-[22.5rem] xl:w-[25rem]">
+          <CartPanel />
+        </aside>
+      )}
+      {phone && (
+        <CartSheet open={sheetOpen} onClose={() => useTillUi.setState({ cartOpen: false })}>
+          {news}
+        </CartSheet>
+      )}
+      <PaymentDialog />
+      <CustomerPicker />
     </div>
   )
 }
 
-function ProductCard({ item, onAdd }: { item: InventoryItem; onAdd: () => void }) {
+/** What is different about the prices and the stock on the cards. */
+function Strips() {
   const { t } = useTranslation()
-  const outOfStock = item.quantity <= 0
-
+  const online = useNetworkStore((state) => state.online)
+  const syncedAt = useCatalog((state) => state.syncedAt)
+  const { shop } = useTillSettings()
   return (
-    <button
-      type="button"
-      disabled={outOfStock}
-      onClick={onAdd}
-      className="flex w-full cursor-pointer flex-col rounded-lg border border-border p-3 text-left transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {item.imageUrl ? (
-        <img src={item.imageUrl} alt="" className="mb-2 h-24 w-full rounded object-cover" />
-      ) : (
-        <div className="mb-2 flex h-24 w-full items-center justify-center rounded bg-bg">
-          <Package className="size-10 text-muted" aria-hidden="true" />
-        </div>
+    <>
+      {!online && (
+        <p
+          role="status"
+          className="mx-3 mb-2 flex shrink-0 gap-2.5 rounded-tile bg-neutral-soft px-3 py-2 text-sm md:mx-4"
+        >
+          <CloudOff className="size-5 shrink-0 text-neutral" aria-hidden="true" />
+          <span>
+            {t('pos.grid.offline')}
+            {syncedAt && (
+              <span className="text-muted">
+                {' · '}
+                {t('offline.catalogSyncedAt', { time: formatDateTime(syncedAt) })}
+              </span>
+            )}
+          </span>
+        </p>
       )}
-      <span className="text-sm font-medium">{item.name}</span>
-      <span className="text-xs text-muted">{item.sku}</span>
-      <span className="mt-1 text-lg font-semibold text-primary tabular-nums">
-        {formatCurrency(item.price)}
-      </span>
-      <span className="text-xs text-muted">
-        {outOfStock
-          ? t('pos.outOfStock')
-          : t('pos.inStock', { count: formatNumber(item.quantity) })}
-      </span>
-    </button>
+      {shop.vatMode === 'Exclusive' && (
+        <p className="shrink-0 px-3 pb-2 text-xs text-muted md:px-4">
+          {t('pos.grid.pricesExcludeVat')}
+        </p>
+      )}
+    </>
   )
 }

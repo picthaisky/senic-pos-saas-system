@@ -1,27 +1,35 @@
 import { type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useId } from 'react'
 import { cn } from '@/lib/cn'
 
+// Text stays at 16 px: iOS zooms the page in when a smaller field gets the focus.
 const controlClass =
-  'h-10 w-full rounded-lg border bg-surface px-3 text-fg placeholder:text-muted ' +
-  'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary ' +
+  'w-full rounded-lg border bg-surface px-3 text-base text-fg placeholder:text-muted ' +
+  'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus ' +
   'disabled:cursor-not-allowed disabled:opacity-50'
+
+/** 44 px; `compact` is 36 px where a mouse is used, for the filters of a management page. */
+const heightClass = (compact?: boolean) => (compact ? 'h-9 pointer-coarse:h-11' : 'h-11')
 
 interface FieldProps {
   label: string
+  /** Keeps the label for screen readers only, e.g. a search box with a magnifier. */
+  labelHidden?: boolean
   /** Validation message; also marks the control as invalid. */
   error?: string
   hint?: string
+  /** Lower where a mouse is used. Management pages only, never on the till. */
+  compact?: boolean
 }
 
-interface FieldShellProps extends FieldProps {
+interface FieldShellProps extends Omit<FieldProps, 'compact'> {
   id: string
   children: ReactNode
 }
 
-function FieldShell({ id, label, error, hint, children }: FieldShellProps) {
+function FieldShell({ id, label, labelHidden, error, hint, children }: FieldShellProps) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
+      <label htmlFor={id} className={labelHidden ? 'sr-only' : 'text-sm font-medium'}>
         {label}
       </label>
       {children}
@@ -41,24 +49,47 @@ function FieldShell({ id, label, error, hint, children }: FieldShellProps) {
 }
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement>, FieldProps {
+  /** Icon inside the left edge of the input, e.g. a magnifier. Decoration only. */
+  leading?: ReactNode
   /** Element rendered inside the right edge of the input, e.g. a show-password button. */
   trailing?: ReactNode
 }
 
-export function Input({ label, error, hint, trailing, className, id, ...props }: InputProps) {
+export function Input({
+  label,
+  labelHidden,
+  error,
+  hint,
+  compact,
+  leading,
+  trailing,
+  className,
+  id,
+  ...props
+}: InputProps) {
   const generatedId = useId()
   const inputId = id ?? generatedId
   return (
-    <FieldShell id={inputId} label={label} error={error} hint={hint}>
+    <FieldShell id={inputId} label={label} labelHidden={labelHidden} error={error} hint={hint}>
       <div className="relative">
+        {leading && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 flex w-11 items-center justify-center text-muted"
+          >
+            {leading}
+          </span>
+        )}
         <input
           id={inputId}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? `${inputId}-message` : undefined}
           className={cn(
             controlClass,
-            error ? 'border-danger' : 'border-border',
-            trailing ? 'pr-11' : null,
+            heightClass(compact),
+            error ? 'border-danger' : 'border-border-strong',
+            leading ? 'pl-11' : null,
+            trailing ? 'pr-12' : null,
             className,
           )}
           {...props}
@@ -71,16 +102,31 @@ export function Input({ label, error, hint, trailing, className, id, ...props }:
 
 export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement>, FieldProps {}
 
-export function Select({ label, error, hint, className, id, children, ...props }: SelectProps) {
+export function Select({
+  label,
+  labelHidden,
+  error,
+  hint,
+  compact,
+  className,
+  id,
+  children,
+  ...props
+}: SelectProps) {
   const generatedId = useId()
   const selectId = id ?? generatedId
   return (
-    <FieldShell id={selectId} label={label} error={error} hint={hint}>
+    <FieldShell id={selectId} label={label} labelHidden={labelHidden} error={error} hint={hint}>
       <select
         id={selectId}
         aria-invalid={error ? true : undefined}
         aria-describedby={error || hint ? `${selectId}-message` : undefined}
-        className={cn(controlClass, error ? 'border-danger' : 'border-border', className)}
+        className={cn(
+          controlClass,
+          heightClass(compact),
+          error ? 'border-danger' : 'border-border-strong',
+          className,
+        )}
         {...props}
       >
         {children}

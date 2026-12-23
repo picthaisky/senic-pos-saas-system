@@ -3,19 +3,15 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge, Button, ConfirmDialog, Modal } from '@/components/ui'
 import { formatCurrency, formatDateTime } from '@/lib/format'
+import { hasAnyRole, useAuthStore } from '@/stores/auth'
 import { useNetworkStore } from '@/stores/network'
-import { toast } from '@/stores/toast'
 import type { QueuedOrder } from '../offline/db'
 import { refusalOf } from '../offline/db'
 import { backupQueue } from '../offline/backup'
+import { dismissDifference, useAmountDifferences } from '../offline/differences'
 import { exportQueue, isStale, STALE_AFTER_HOURS } from '../offline/export'
-import {
-  discardOrder,
-  retryOrder,
-  type SyncReport,
-  syncQueue,
-  useOrderQueue,
-} from '../offline/queue'
+import { discardOrder, retryOrder, useOrderQueue } from '../offline/queue'
+import { reportSync, sendWaitingSales } from '../offline/report'
 import { useStorageProtection } from '../offline/storage'
 import { RestoreQueueButton } from './RestoreQueueButton'
 
@@ -28,35 +24,33 @@ export function OfflineQueueButton() {
   const orders = useOrderQueue((state) => state.orders)
   const syncing = useOrderQueue((state) => state.syncing)
   const online = useNetworkStore((state) => state.online)
+  const differences = useAmountDifferences((state) => state.differences)
+  // Discarding erases a sale whose money was taken. A rule of this screen, not a protection: the
+  // sale lies in this browser's storage.
+  const canDiscard = useAuthStore((state) => hasAnyRole(state.user, ['Admin', 'Owner']))
   const protection = useStorageProtection((state) => state.protection)
   const [open, setOpen] = useState(false)
   const [discarding, setDiscarding] = useState<QueuedOrder | null>(null)
 
-  if (orders.length === 0 && !open) return null
+  if (orders.length === 0 && differences.length === 0 && !open) return null
 
   const hasFailed = orders.some((order) => order.status === 'failed')
   const hasPending = orders.some((order) => order.status === 'pending')
   const hasStale = orders.some((order) => isStale(order))
-
-  function report({ sent, failed }: SyncReport) {
-    if (sent > 0) toast.success(t('offline.synced', { count: sent }))
-    if (failed > 0) toast.error(t('offline.syncRefused', { count: failed }))
-  }
 
   return (
     <>
       <Button
         variant="ghost"
         size="sm"
-        className="h-10"
         onClick={() => setOpen(true)}
         aria-label={t('offline.queueButton', { count: orders.length })}
         title={t('offline.queueButton', { count: orders.length })}
       >
-        {hasFailed || hasStale ? (
-          <TriangleAlert className="size-5 text-danger" />
+        {hasFailed || hasStale || differences.length > 0 ? (
+          <TriangleAlert className="size-5 text-danger" aria-hidden="true" />
         ) : (
-          <CloudUpload className="size-5 text-warning" />
+          <CloudUpload className="size-5 text-warning" aria-hidden="true" />
         )}
         <span className="tabular-nums">{orders.length}</span>
       </Button>
@@ -78,7 +72,7 @@ export function OfflineQueueButton() {
             <Button
               disabled={!online || !hasPending}
               loading={syncing}
-              onClick={() => void syncQueue().then(report)}
+              onClick={() => void sendWaitingSales()}
             >
               {!syncing && <CloudUpload className="size-5" />}
               {t('offline.syncNow')}
@@ -94,7 +88,7 @@ export function OfflineQueueButton() {
             {(hasStale || protection === 'best-effort') && (
               <div
                 role="alert"
-                className="mb-3 flex flex-col gap-1 rounded-lg bg-warning/15 px-3 py-2 text-sm"
+                className="mb-3 flex flex-col gap-1 rounded-tile bg-warning-soft px-3 py-2 text-sm"
               >
                 {hasStale && <p>{t('offline.staleWarning', { hours: STALE_AFTER_HOURS })}</p>}
                 {protection === 'best-effort' && <p>{t('offline.notProtected')}</p>}
@@ -131,27 +125,66 @@ export function OfflineQueueButton() {
                           variant="secondary"
                           size="sm"
                           disabled={!online || syncing}
-                          onClick={() => void retryOrder(order).then(report)}
+                          onClick={() => void retryOrder(order).then(reportSync)}
                         >
                           <RefreshCw className="size-4" />
                           {t('common.retry')}
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-danger"
-                          onClick={() => setDiscarding(order)}
-                        >
-                          <Trash2 className="size-4" />
-                          {t('offline.discard')}
-                        </Button>
+                        {canDiscard && (
+                          <Button
+                            variant="danger-ghost"
+                            size="sm"
+                            onClick={() => setDiscarding(order)}
+                          >
+                            <Trash2 className="size-4" />
+                            {t('offline.discard')}
+                          </Button>
+                        )}
                       </div>
+                      {!canDiscard && (
+                        <p className="w-full text-sm text-muted">{t('offline.askManager')}</p>
+                      )}
                     </div>
                   )}
                 </li>
               ))}
             </ul>
           </>
+        )}
+
+        {differences.length > 0 && (
+          <section
+            aria-label={t('offline.differences.title')}
+            className="mt-4 flex flex-col gap-2 border-t border-border pt-4"
+          >
+            <h3 className="text-sm font-semibold">{t('offline.differences.title')}</h3>
+            <ul className="divide-y divide-border text-sm">
+              {differences.map((bill) => (
+                <li
+                  key={bill.clientOrderId}
+                  className="flex items-center justify-between gap-2 py-2"
+                >
+                  <p>
+                    <span className="font-medium">{bill.orderNumber}</span>{' '}
+                    <span className="text-muted">{formatDateTime(bill.soldAt)}</span>
+                    <br />
+                    {t('pos.amountDiffers', {
+                      saved: formatCurrency(bill.recorded),
+                      shown: formatCurrency(bill.shown),
+                    })}
+                  </p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    aria-label={t('offline.differences.doneNamed', { number: bill.orderNumber })}
+                    onClick={() => dismissDifference(bill.clientOrderId)}
+                  >
+                    {t('offline.differences.done')}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {/* A copy another device can take over, and the way to take one over. One file per

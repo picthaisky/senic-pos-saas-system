@@ -85,22 +85,30 @@
 | --- | --- | --- |
 | Inventory | ทุกบทบาท (low-stock: Admin, Owner) | Admin, Owner |
 | Customers | ทุกบทบาท | สร้างและแต้ม: Admin, Owner, Cashier; แก้และลบ: Admin, Owner |
-| Orders | รายการ: Admin, Owner, Viewer; รายบิล: ทุกบทบาท | ขาย: Admin, Owner, Cashier; ยกเลิก: Admin, Owner |
+| Orders | รายการ: Admin, Owner, Viewer; รายบิลและใบเสร็จ PDF: ทุกบทบาท | ขาย: Admin, Owner, Cashier; ยกเลิก: Admin, Owner |
 | Dashboard | Admin, Owner, Viewer | – |
+| Reports | Admin, Owner, Viewer (`.xlsx` ต้องมีความสามารถ `reports_export` ในแพ็กเกจ) | – |
 | Subscriptions | แพ็กเกจของร้านตัวเอง: ทุกบทบาท | – (แก้ที่ platform เท่านั้น) |
 | Push | ทุกบทบาท | ทุกบทบาท |
 
-สิทธิ์เข้าหน้าจอใน frontend: Dashboard (Admin, Owner, Viewer), POS (Admin, Owner, Cashier), Inventory และ Customers (Admin, Owner)
+สิทธิ์เข้าหน้าจอใน frontend: Dashboard, ประวัติการขาย และรายงาน (Admin, Owner, Viewer), POS (Admin, Owner, Cashier), หน้าที่เหลือ (Admin, Owner)
 
 ### B2. กติกาทางธุรกิจ
 
 **การขาย**
 
 - ยอดของแต่ละรายการ = ราคา × จำนวน − ส่วนลดของรายการ
-- ยอดรวมสินค้า (`totalAmount`) = ผลรวมของทุกรายการ
-- ภาษี (`taxAmount`) = ยอดรวมสินค้า × 7% ปัดเป็น 2 ตำแหน่งแบบปัดครึ่งขึ้น
-- ยอดสุทธิ (`netAmount`) = ยอดรวมสินค้า + ภาษี − ส่วนลดท้ายบิล
-- สูตรนี้ยังรอการยืนยันจากเจ้าของโครงการ
+- ยอดรวม (`totalAmount`) = ผลรวมของทุกรายการ
+- ยอดหลังส่วนลด = ยอดรวม − ส่วนลดท้ายบิล − ส่วนลดจากแต้ม
+- ภาษีคิดจากยอดหลังส่วนลดครั้งเดียวต่อบิล ตาม `vatMode` และ `vatRatePercent` ของร้าน ปัดเป็น 2 ตำแหน่งแบบปัดครึ่งขึ้น
+
+  | `vatMode` | ภาษี (`taxAmount`) | ยอดสุทธิ (`netAmount`) |
+  | --- | --- | --- |
+  | `None` | 0 | ยอดหลังส่วนลด |
+  | `Inclusive` | ยอดหลังส่วนลด × อัตรา ÷ (100 + อัตรา) | ยอดหลังส่วนลด |
+  | `Exclusive` | ยอดหลังส่วนลด × อัตรา ÷ 100 | ยอดหลังส่วนลด + ภาษี |
+
+- วิธีคิดและอัตราถูกเก็บไว้กับบิล การแก้การตั้งค่าของร้านจึงไม่เปลี่ยนบิลเดิม (คำนวณใน `OrderPricing.cs` บันทึกใน `OrderService.cs`)
 - ถ้าสินค้ารายการใดมีไม่พอ ทั้งบิลถูกปฏิเสธด้วย 409 และไม่ตัดสต็อกรายการใด
 - เลขบิลมีรูปแบบ `ORD-yyyyMMdd-XXXXXXXX`
 - บิลที่ส่ง `clientOrderId` ซ้ำได้บิลเดิมกลับมา

@@ -1,18 +1,21 @@
 import { ArrowRight } from 'lucide-react'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Badge,
-  Button,
   Card,
   type Column,
   DataTable,
-  ErrorState,
+  EmptyState,
   PageHeader,
   Pagination,
   Select,
 } from '@/components/ui'
+import { pagingOf, useAddress } from '@/features/reports/shared/address'
+import { cannotLoad } from '@/features/reports/shared/load'
+import { LoadProblem } from '@/features/reports/shared/LoadProblem'
+import { Skeleton } from '@/features/reports/shared/Skeleton'
 import i18n from '@/i18n'
+import { cn } from '@/lib/cn'
 import { formatDateTime, formatNumber } from '@/lib/format'
 import {
   AUDIT_ENTITY_TYPES,
@@ -125,15 +128,18 @@ function Changes({ entry }: { entry: AuditEntry }) {
 
 export function AuditPage() {
   const { t } = useTranslation()
-  const [entityType, setEntityType] = useState<AuditEntityType | ''>('')
-  const [page, setPage] = useState(0)
-  const [pageSize, setPageSize] = useState(25)
-  const audit = useAuditLog({ entityType: entityType || undefined, page: page + 1, pageSize })
+  const address = useAddress()
+  const entityType = AUDIT_ENTITY_TYPES.find((type) => type === address.params.get('type'))
+  const { page, pageSize, onPageChange, onPageSizeChange } = pagingOf(address, 25)
+  const audit = useAuditLog({ entityType, page: page + 1, pageSize })
+  const rows = audit.data?.items ?? []
+  const total = audit.data?.total ?? 0
 
   const columns: Column<AuditEntry>[] = [
     {
       key: 'time',
       header: t('audit.time'),
+      card: 'subtitle',
       cell: (entry) => <span className="whitespace-nowrap">{formatDateTime(entry.createdAt)}</span>,
     },
     {
@@ -148,6 +154,7 @@ export function AuditPage() {
     {
       key: 'action',
       header: t('audit.action'),
+      card: 'amount',
       cell: (entry) => (
         <Badge tone={actionTone[entry.action]}>{t(`audit.actions.${entry.action}`)}</Badge>
       ),
@@ -155,10 +162,13 @@ export function AuditPage() {
     {
       key: 'entity',
       header: t('audit.entity'),
+      card: 'title',
       cell: (entry) => (
         <span className="flex flex-col">
-          <span className="font-medium">{entry.entityLabel}</span>
-          <span className="text-xs text-muted">{t(`audit.types.${entry.entityType}`)}</span>
+          <span className="font-medium [overflow-wrap:anywhere]">{entry.entityLabel}</span>
+          <span className="text-xs font-normal text-muted">
+            {t(`audit.types.${entry.entityType}`)}
+          </span>
         </span>
       ),
     },
@@ -170,14 +180,12 @@ export function AuditPage() {
       <PageHeader title={t('nav.audit')} />
 
       <Card>
-        <div className="mb-4 max-w-xs">
+        <div className="mb-4 md:max-w-xs">
           <Select
             label={t('audit.filterType')}
-            value={entityType}
-            onChange={(event) => {
-              setEntityType(event.target.value as AuditEntityType | '')
-              setPage(0)
-            }}
+            compact
+            value={entityType ?? ''}
+            onChange={(event) => address.change({ type: event.target.value || null, page: null })}
           >
             <option value="">{t('audit.allTypes')}</option>
             {AUDIT_ENTITY_TYPES.map((type) => (
@@ -188,36 +196,33 @@ export function AuditPage() {
           </Select>
         </div>
 
-        {audit.isError ? (
-          <ErrorState
-            message={t('common.loadFailed')}
-            action={
-              <Button variant="secondary" onClick={() => void audit.refetch()}>
-                {t('common.retry')}
-              </Button>
-            }
-          />
+        {audit.data ? (
+          <div className={cn('transition-opacity', audit.isPlaceholderData && 'opacity-60')}>
+            {rows.length === 0 ? (
+              <EmptyState title={t('audit.empty')} />
+            ) : (
+              <DataTable
+                caption={t('nav.audit')}
+                columns={columns}
+                rows={rows}
+                rowKey={(entry) => entry.id}
+                cards
+              />
+            )}
+            {total > 0 && (
+              <Pagination
+                page={page}
+                pageSize={pageSize}
+                total={total}
+                onPageChange={onPageChange}
+                onPageSizeChange={onPageSizeChange}
+              />
+            )}
+          </div>
+        ) : cannotLoad(audit) ? (
+          <LoadProblem query={audit} />
         ) : (
-          <>
-            <DataTable
-              caption={t('nav.audit')}
-              columns={columns}
-              rows={audit.data?.items ?? []}
-              rowKey={(entry) => entry.id}
-              loading={audit.isPending}
-              empty={t('audit.empty')}
-            />
-            <Pagination
-              page={page}
-              pageSize={pageSize}
-              total={audit.data?.total ?? 0}
-              onPageChange={setPage}
-              onPageSizeChange={(size) => {
-                setPageSize(size)
-                setPage(0)
-              }}
-            />
-          </>
+          <Skeleton className="min-h-80" />
         )}
       </Card>
     </>

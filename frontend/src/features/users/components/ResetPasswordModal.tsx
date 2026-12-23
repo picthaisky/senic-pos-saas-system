@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { Button, Input, Modal } from '@/components/ui'
+import { FormError } from '@/features/reports/shared/FormError'
 import { errorMessage } from '@/lib/api'
 import { toast } from '@/stores/toast'
 import { useResetPassword } from '../api'
@@ -40,7 +41,6 @@ export function ResetPasswordModal({ user, onClose }: { user: ManagedUser; onClo
           toast.success(t('users.passwordReset', { name: user.name }))
           onClose()
         },
-        onError: (error) => toast.error(errorMessage(error, t('common.error'))),
       },
     )
   })
@@ -49,10 +49,14 @@ export function ResetPasswordModal({ user, onClose }: { user: ManagedUser; onClo
     <Modal
       open
       onClose={onClose}
+      locked={reset.isPending}
       title={t('users.resetPassword')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <FormError
+            message={reset.isError ? errorMessage(reset.error, t('common.error')) : null}
+          />
+          <Button variant="secondary" disabled={reset.isPending} onClick={onClose}>
             {t('common.cancel')}
           </Button>
           <Button type="submit" form={formId} loading={reset.isPending}>

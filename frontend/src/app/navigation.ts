@@ -30,7 +30,10 @@ export interface NavItem {
   icon: LucideIcon
   /** Roles allowed to open the page; omitted means every signed-in user. */
   roles?: readonly Role[]
-  /** The feature of the shop's plan the page belongs to; it is left out of the menu without it. */
+  /**
+   * The feature of the shop's plan the page belongs to. Without it the page stays in the menu with
+   * a lock, and says why when it is opened: a page that only disappears leaves people guessing.
+   */
   feature?: FeatureKey
   /** A page that only does things (selling): not offered to a support session, which can only look. */
   notForSupport?: boolean

@@ -1,5 +1,7 @@
+import { QueryClient } from '@tanstack/react-query'
 import { fireEvent, screen, within } from '@testing-library/react'
 import { inventoryApi } from '@/features/inventory/api'
+import { useTillStore } from '@/features/pos/till-store'
 import type { Order } from '@/features/pos/types'
 import i18n from '@/i18n'
 import { api } from '@/lib/api'
@@ -23,7 +25,7 @@ async function lastWeek(): Promise<Order[]> {
   return (await api.get<Order[]>('/orders', { params: { from: day(6), to: day(0) } })).data
 }
 
-const table = () => within(screen.getByRole('table'))
+const table = () => within(screen.getByRole('table', { name: t('nav.orders') }))
 const rowOf = (order: Order) => within(table().getByText(order.orderNumber).closest('tr')!)
 
 describe('sales history page', () => {
@@ -81,13 +83,17 @@ describe('sales history page', () => {
       (await inventoryApi.list({})).find((item) => item.id === line.inventoryItemId)!.quantity
     const stockBefore = await stockOf()
 
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    // The till has this bill ready to be printed again.
+    useTillStore.setState({ lastBill: order })
     renderApp('/orders')
     await screen.findByText(order.orderNumber)
-    fireEvent.click(
-      rowOf(order).getByRole('button', {
-        name: t('orders.cancelNamed', { number: order.orderNumber }),
-      }),
-    )
+    // Not in the list: only someone who looks at the bill can take it back.
+    expect(table().queryByRole('button', { name: /^ยกเลิกบิล/ })).not.toBeInTheDocument()
+    const view = { name: t('orders.viewNamed', { number: order.orderNumber }) }
+    fireEvent.click(rowOf(order).getByRole('button', view))
+    const bill = within(await screen.findByRole('dialog', { name: order.orderNumber }))
+    fireEvent.click(bill.getByRole('button', { name: t('orders.cancelOrder') }))
 
     // Nothing happens until it is confirmed.
     const confirm = within(await screen.findByRole('dialog', { name: t('orders.cancelOrder') }))
@@ -99,6 +105,8 @@ describe('sales history page', () => {
         }),
       ),
     ).toBeInTheDocument()
+    expect(confirm.getByText(t('orders.noRefund'))).toBeInTheDocument()
+    expect(confirm.getByRole('button', { name: t('orders.keepBill') })).toHaveFocus()
     expect(await stockOf()).toBe(stockBefore)
     fireEvent.click(confirm.getByRole('button', { name: t('orders.cancelOrder') }))
 
@@ -108,12 +116,13 @@ describe('sales history page', () => {
     await vi.waitFor(() =>
       expect(rowOf(order).getByText(t('orders.statuses.Cancelled'))).toBeInTheDocument(),
     )
+    // The points it used are given back, and those it earned are taken away.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['customers'] })
+    invalidate.mockRestore()
+    expect(useTillStore.getState().lastBill).toEqual({ ...order, status: 'Cancelled' })
     // A cancelled bill cannot be cancelled again, and no longer counts towards the total.
-    expect(
-      rowOf(order).queryByRole('button', {
-        name: t('orders.cancelNamed', { number: order.orderNumber }),
-      }),
-    ).not.toBeInTheDocument()
+    expect(bill.getByText(t('orders.statuses.Cancelled'))).toBeInTheDocument()
+    expect(bill.queryByRole('button', { name: t('orders.cancelOrder') })).not.toBeInTheDocument()
     expect(await stockOf()).toBe(stockBefore + line.quantity)
     const remaining = before.filter((other) => other.id !== order.id)
     expect(
@@ -138,6 +147,7 @@ describe('sales history page', () => {
     await screen.findByText(order.orderNumber)
     const get = vi.spyOn(api, 'get')
 
+    fireEvent.click(screen.getByRole('button', { name: t('filters.custom') }))
     fireEvent.change(screen.getByLabelText(t('orders.to')), { target: { value: day(30) } })
 
     expect(await screen.findByText(t('orders.rangeInvalid'))).toBeInTheDocument()
@@ -155,6 +165,10 @@ describe('sales history page', () => {
     expect(
       screen.getByRole('button', { name: t('orders.viewNamed', { number: order.orderNumber }) }),
     ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole('button', { name: t('orders.viewNamed', { number: order.orderNumber }) }),
+    )
+    await screen.findByRole('dialog', { name: order.orderNumber })
     expect(screen.queryByRole('button', { name: /^ยกเลิกบิล/ })).not.toBeInTheDocument()
   })
 

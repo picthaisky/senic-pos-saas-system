@@ -62,7 +62,7 @@
    - POS Sale Screen (ตะกร้า, QR/Barcode, ชำระเงิน)
    - Inventory Table (CRUD + Filter + Pagination)
    - Customer Loyalty (Form + Table)
-   - Analytics Dashboard (Charts ด้วย Recharts)
+   - Analytics Dashboard (กราฟเขียนด้วย HTML และ CSS)
 4. เรียก REST API ผ่าน `api` ใน `src/lib/api.ts` (axios + auto-refresh token) ร่วมกับ TanStack Query
 5. State Management: TanStack Query สำหรับข้อมูลจาก server, Zustand สำหรับ state ในเครื่อง + Offline storage (IndexedDB)
 6. UI: Tailwind CSS + design token ของโปรเจกต์ + ไอคอน Lucide → Responsive Design

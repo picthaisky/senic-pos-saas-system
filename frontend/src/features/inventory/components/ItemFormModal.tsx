@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { Button, Input, Modal } from '@/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
+import { leaveOnWheel } from '@/features/pos/components/number-field'
+import { FormError } from '@/features/reports/shared/FormError'
 import { errorMessage } from '@/lib/api'
 import { shrinkImage } from '@/lib/shrink-image'
 import { toast } from '@/stores/toast'
@@ -16,10 +18,12 @@ interface ItemFormModalProps {
   /** The item to edit, or null to create a new one. */
   item: InventoryItem | null
   onClose: () => void
+  /** On a phone, where the list has no buttons beside its rows. */
+  onDelete?: () => void
 }
 
 /** Mount it only while open (with a `key` per item) so the form starts from fresh values. */
-export function ItemFormModal({ item, onClose }: ItemFormModalProps) {
+export function ItemFormModal({ item, onClose, onDelete }: ItemFormModalProps) {
   const { t } = useTranslation()
   const formId = useId()
   const categoriesId = useId()
@@ -87,7 +91,6 @@ export function ItemFormModal({ item, onClose }: ItemFormModalProps) {
         : { item: { ...common, sku, barcode: barcode || null } },
       {
         onSuccess: (saved) => void finish(saved.id),
-        onError: (error) => toast.error(errorMessage(error, t('common.error'))),
       },
     )
   })
@@ -113,17 +116,22 @@ export function ItemFormModal({ item, onClose }: ItemFormModalProps) {
     }
   }
 
+  const sending = save.isPending || sendingPicture
+
   return (
     <Modal
       open
       onClose={onClose}
+      locked={sending}
+      dirty={picked || removed ? true : undefined}
       title={item ? t('inventory.editItem') : t('inventory.addItem')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <FormError message={save.isError ? errorMessage(save.error, t('common.error')) : null} />
+          <Button variant="secondary" disabled={sending} onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form={formId} loading={save.isPending || sendingPicture}>
+          <Button type="submit" form={formId} loading={sending}>
             {t('common.save')}
           </Button>
         </>
@@ -160,9 +168,9 @@ export function ItemFormModal({ item, onClose }: ItemFormModalProps) {
           </div>
           {shownPicture && (
             <Button
-              variant="ghost"
+              variant="danger-ghost"
               size="icon"
-              className="ml-auto shrink-0 text-danger"
+              className="ml-auto"
               aria-label={t('inventory.removeImage')}
               title={t('inventory.removeImage')}
               onClick={() => {
@@ -207,6 +215,7 @@ export function ItemFormModal({ item, onClose }: ItemFormModalProps) {
           type="number"
           step="0.01"
           min="0"
+          onWheel={leaveOnWheel}
           inputMode="decimal"
           error={errors.price?.message}
           {...register('price', { valueAsNumber: true })}
@@ -216,6 +225,7 @@ export function ItemFormModal({ item, onClose }: ItemFormModalProps) {
           type="number"
           step="0.01"
           min="0"
+          onWheel={leaveOnWheel}
           inputMode="decimal"
           error={errors.cost?.message}
           {...register('cost', { valueAsNumber: true })}
@@ -225,6 +235,7 @@ export function ItemFormModal({ item, onClose }: ItemFormModalProps) {
           type="number"
           step="1"
           min="0"
+          onWheel={leaveOnWheel}
           inputMode="numeric"
           error={errors.quantity?.message}
           {...register('quantity', { valueAsNumber: true })}
@@ -234,18 +245,27 @@ export function ItemFormModal({ item, onClose }: ItemFormModalProps) {
           type="number"
           step="1"
           min="0"
+          onWheel={leaveOnWheel}
           inputMode="numeric"
           hint={t('inventory.minimumStockHint')}
           error={errors.minimumStock?.message}
           {...register('minimumStock', { valueAsNumber: true })}
         />
         {item && (
-          <label className="flex items-center gap-2 sm:col-span-2">
-            <input type="checkbox" className="size-4 accent-primary" {...register('isActive')} />
+          <label className="flex min-h-11 items-center gap-3 sm:col-span-2">
+            <input type="checkbox" className="size-5 accent-primary" {...register('isActive')} />
             {t('inventory.activeForSale')}
           </label>
         )}
       </form>
+      {onDelete && (
+        <div className="mt-6 border-t border-border pt-4">
+          <Button variant="danger-ghost" disabled={sending} onClick={onDelete}>
+            <Trash2 className="size-5" aria-hidden="true" />
+            {t('inventory.deleteTitle')}
+          </Button>
+        </div>
+      )}
     </Modal>
   )
 }

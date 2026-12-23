@@ -134,10 +134,11 @@ export function ImportItemsModal({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
+      locked={saving}
       title={t('import.title')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={saving} onClick={onClose}>
             {t('common.cancel')}
           </Button>
           <Button disabled={!ready || checking} loading={saving} onClick={() => void save()}>
@@ -178,7 +179,7 @@ export function ImportItemsModal({ onClose }: { onClose: () => void }) {
           {refusal && (
             <p
               role="alert"
-              className="flex items-start gap-2 rounded-lg bg-danger/10 px-3 py-2 text-sm"
+              className="flex items-start gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm"
             >
               <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
               {refusal}

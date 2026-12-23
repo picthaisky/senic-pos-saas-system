@@ -18,14 +18,27 @@ Dev server ส่งต่อ `/api` และ `/hubs` ไปที่ backend �
 
 ## คำสั่ง
 
-| คำสั่ง              | ทำอะไร                                              |
-| ----------------- | --------------------------------------------------- |
-| `npm run dev`     | Dev server พร้อม HMR                                 |
-| `npm run build`   | Type-check แล้ว build ลง `dist/` พร้อม service worker |
-| `npm run preview` | เปิด `dist/` เพื่อทดสอบ PWA                            |
-| `npm test`        | Vitest + React Testing Library                      |
-| `npm run lint`    | oxlint                                              |
-| `npm run format`  | Prettier                                            |
+| คำสั่ง                     | ทำอะไร                                                   |
+| ------------------------ | -------------------------------------------------------- |
+| `npm run dev`            | Dev server พร้อม HMR                                      |
+| `npm run build`          | Type-check แล้ว build ลง `dist/` พร้อม service worker      |
+| `npm run check:bundle`   | ตรวจขนาดไฟล์หลัง build (ดูหัวข้อ "งบขนาดไฟล์")                 |
+| `npm run preview`        | เปิด `dist/` เพื่อทดสอบ PWA                                 |
+| `npm test`               | Vitest + React Testing Library                           |
+| `npm run e2e:mock`       | Playwright กับ API จำลอง เปิดและปิด dev server เอง          |
+| `npm run e2e`            | Playwright กับ stack จริง                                  |
+| `npm run lint`           | oxlint และ `check:contrast`                              |
+| `npm run check:contrast` | ตรวจคอนทราสต์ของคู่สีใน `src/styles/index.css` ทั้งธีมสว่างและมืด |
+| `npm run format`         | Prettier                                                 |
+
+## งบขนาดไฟล์
+
+`scripts/check-bundle.mjs` ทำให้ CI ไม่ผ่านเมื่อเกินงบ: ไฟล์เริ่มต้น 150 kB, JavaScript รวม 1,450 kB, CSS 45 kB และฟอนต์ 80 kB
+ถ้าเกิน ให้ลดขนาดก่อน ไม่ใช่เพิ่มงบ
+
+- `en.json` เป็นไฟล์แยกที่โหลดเมื่อเลือกภาษาอังกฤษ ส่วน `th.json` อยู่ในไฟล์เริ่มต้น
+- กราฟยอดขาย (`features/dashboard/components/SalesChart.tsx`) เขียนด้วย HTML และ CSS ไม่ใช้ library
+- Tailwind อ่านเฉพาะโค้ดของแอป ไม่อ่าน test และ mock (ดู `@source` ใน `src/styles/index.css`)
 
 ## ใช้กับ backend จริง หรือโหมดจำลอง (mock)
 
@@ -86,7 +99,9 @@ npx playwright install chromium     # ครั้งแรกเท่านั
 E2E_URL=http://localhost:8080 E2E_TENANT_ID=... E2E_EMAIL=... E2E_PASSWORD=... npm run e2e
 ```
 
-- ใช้บัญชี Owner ของ stack ทดสอบเท่านั้น เพราะ test สร้างสินค้าและบิลจริง วิธีรัน stack ในเครื่องอยู่ใน `../deploy/README.md`
+- `npm run e2e:mock` ไม่ต้องมี backend ใช้ตรวจสิ่งที่ jsdom ตรวจไม่ได้ เช่น โฟกัส ปุ่มจากเครื่องสแกน และขนาดจอ
+  spec อยู่ใน `e2e-mock/` ตั้งค่าใน `playwright.mock.config.ts` และใช้ port 5198
+- `npm run e2e` ใช้บัญชี Owner ของ stack ทดสอบเท่านั้น เพราะ test สร้างสินค้าและบิลจริง วิธีรัน stack ในเครื่องอยู่ใน `../deploy/README.md`
 - ตั้ง `E2E_SCREENSHOTS=<โฟลเดอร์>` เพื่อเก็บภาพของแต่ละหน้าจอไว้ให้คนตรวจ
 - `node scripts/check-realtime.mjs` ตรวจการแจ้งเตือนผ่าน WebSocket โดยไม่ต้องเปิดเบราว์เซอร์ (ใช้ตัวแปร `SMOKE_*` ชุดเดียวกับ smoke test)
 

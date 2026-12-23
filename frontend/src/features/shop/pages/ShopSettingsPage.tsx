@@ -4,7 +4,11 @@ import { useMemo } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
-import { Button, Card, ErrorState, Input, PageHeader, PageSpinner, Select } from '@/components/ui'
+import { Button, Card, Input, PageHeader, Select } from '@/components/ui'
+import { cannotLoad } from '@/features/reports/shared/load'
+import { LoadProblem } from '@/features/reports/shared/LoadProblem'
+import { Skeleton } from '@/features/reports/shared/Skeleton'
+import { errorMessage } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
 import { toast } from '@/stores/toast'
 import { type ShopSettings, useSaveShopSettings, useShopSettings } from '../api'
@@ -24,19 +28,14 @@ export function ShopSettingsPage() {
       {settings.data ? (
         // Keyed so the form starts again from what the server holds once that arrives.
         <SettingsForm key={settings.dataUpdatedAt} settings={settings.data} />
-      ) : settings.isError ? (
-        <Card>
-          <ErrorState
-            message={t('common.loadFailed')}
-            action={
-              <Button variant="secondary" onClick={() => void settings.refetch()}>
-                {t('common.retry')}
-              </Button>
-            }
-          />
-        </Card>
       ) : (
-        <PageSpinner />
+        <Card className="max-w-3xl">
+          {cannotLoad(settings) ? (
+            <LoadProblem query={settings} />
+          ) : (
+            <Skeleton className="min-h-80" />
+          )}
+        </Card>
       )}
     </>
   )
@@ -107,7 +106,7 @@ function SettingsForm({ settings }: { settings: ShopSettings }) {
       },
       {
         onSuccess: () => toast.success(t('settings.saved')),
-        onError: () => toast.error(t('common.error')),
+        onError: (error) => toast.error(errorMessage(error, t('common.error'))),
       },
     )
   })
@@ -157,6 +156,7 @@ function SettingsForm({ settings }: { settings: ShopSettings }) {
             <Input
               label={t('settings.receiptFooter')}
               autoComplete="off"
+              hint={t('settings.receiptFooterHint')}
               error={errors.receiptFooter?.message}
               {...register('receiptFooter')}
             />
@@ -189,7 +189,7 @@ function SettingsForm({ settings }: { settings: ShopSettings }) {
             />
           )}
         </div>
-        <p className="mt-4 flex items-start gap-2 rounded-lg bg-warning/15 px-3 py-2 text-sm">
+        <p className="mt-4 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
           {t('settings.vatNotice')}
         </p>
@@ -227,7 +227,9 @@ function SettingsForm({ settings }: { settings: ShopSettings }) {
         <p className="mt-4 text-sm text-muted">{t('settings.pointsRules')}</p>
       </Card>
 
-      <div>
+      {/* Follows the screen: the form is longer than it, and the button would be out of sight.
+          The offset is the page's own padding, which would leave a gap below the bar. */}
+      <div className="sticky -bottom-4 sm:-bottom-6 z-10 -mx-1 flex items-center gap-3 border-t border-border bg-bg px-1 py-3">
         <Button type="submit" loading={save.isPending} disabled={!isDirty}>
           {!save.isPending && <Save className="size-5" />}
           {t('common.save')}

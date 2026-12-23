@@ -33,6 +33,11 @@ export function formatDate(iso: string): string {
   return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium' }).format(new Date(iso))
 }
 
+/** The same for a calendar day given as `YYYY-MM-DD`, whatever the time zone of the device. */
+export function formatIsoDay(isoDate: string): string {
+  return formatDate(`${isoDate}T00:00:00`)
+}
+
 /** The local calendar day as `YYYY-MM-DD`: the value of a date input and of the API's day filters. */
 export function toIsoDate(date: Date): string {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]

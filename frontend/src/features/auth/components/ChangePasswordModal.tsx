@@ -4,9 +4,10 @@ import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { Button, Input, Modal } from '@/components/ui'
-import { getProblem, getStatus } from '@/lib/api'
+import { errorMessage, getProblem, getStatus } from '@/lib/api'
 import { toast } from '@/stores/toast'
 import { authApi } from '../api'
+import { Notice } from './Notice'
 
 // Same limits as the API (PasswordRules in the backend).
 const MIN_LENGTH = 8
@@ -17,6 +18,8 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
   const formId = useId()
   const [saving, setSaving] = useState(false)
+  // Said in the dialog itself: a toast would lie behind it.
+  const [failure, setFailure] = useState<string | null>(null)
 
   const schema = useMemo(
     () =>
@@ -48,6 +51,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
 
   const onSubmit = handleSubmit(async ({ currentPassword, newPassword }) => {
     setSaving(true)
+    setFailure(null)
     try {
       await authApi.changePassword({ currentPassword, newPassword })
       toast.success(t('account.passwordChanged'))
@@ -56,10 +60,9 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
       const fields = Object.keys(getProblem(error)?.errors ?? {}).map((f) => f.toLowerCase())
       if (getStatus(error) === 400 && fields.includes('currentpassword')) {
         setError('currentPassword', { message: t('account.wrongCurrentPassword') })
-      } else if (getStatus(error) === 429) {
-        toast.error(t('auth.tooManyAttempts'))
       } else {
-        toast.error(t('common.error'))
+        const busy = getStatus(error) === 429
+        setFailure(errorMessage(error, t(busy ? 'auth.tooManyAttempts' : 'common.error')))
       }
       setSaving(false)
     }
@@ -69,10 +72,11 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
+      locked={saving}
       title={t('account.changePassword')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
             {t('common.cancel')}
           </Button>
           <Button type="submit" form={formId} loading={saving}>
@@ -104,6 +108,12 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
           error={errors.confirmPassword?.message}
           {...register('confirmPassword')}
         />
+        {failure && (
+          // On a short screen the end of the form is under the buttons.
+          <div ref={(notice) => notice?.scrollIntoView?.({ block: 'nearest' })}>
+            <Notice tone="danger">{failure}</Notice>
+          </div>
+        )}
       </form>
     </Modal>
   )

@@ -156,6 +156,10 @@ describe('a support session', () => {
   it('ends by itself when its time is up', async () => {
     renderApp('/dashboard', 'Owner')
     await screen.findByRole('link', { name: t('nav.inventory') })
+    // The page must be listening to the session before the clock stops: faked timers stop React's
+    // own scheduler as well.
+    act(() => useAuthStore.getState().setSession(supportSession()))
+    await screen.findByText(new RegExp(supportUser.email))
     vi.useFakeTimers()
     act(() => useAuthStore.getState().setSession(supportSession(1)))
 

@@ -7,6 +7,7 @@ import { formatDateTime } from '@/lib/format'
 import { mockShopSettings } from '@/mocks/mock-data'
 import { useAuthStore } from '@/stores/auth'
 import { renderApp, signIn } from '@/test/render-app'
+import { pay, tillBox } from '@/test/till'
 import { useCartStore } from '../cart-store'
 import { offlineDb, type QueuedOrder } from './db'
 import { refusalOf } from './db'
@@ -31,9 +32,12 @@ function setOnline(online: boolean) {
 }
 
 async function searchFor(text: string) {
-  const input = screen.getByLabelText(t('pos.searchProducts'))
-  fireEvent.change(input, { target: { value: text } })
-  fireEvent.submit(input.closest('form')!)
+  fireEvent.change(await tillBox(), { target: { value: text } })
+}
+
+async function pressSignOut() {
+  fireEvent.click(await screen.findByRole('button', { name: t('topbar.userMenu') }))
+  fireEvent.click(screen.getByRole('button', { name: t('topbar.logout') }))
 }
 
 beforeEach(() => useCartStore.getState().clear())
@@ -60,24 +64,22 @@ describe('selling while offline', () => {
     // The till read the shop's VAT settings while it was online, and prices with them offline.
     mockShopSettings.current = { ...DEFAULT_SHOP_SETTINGS, vatMode: 'Exclusive' }
     renderApp('/pos', 'Cashier')
-    await screen.findByLabelText(t('pos.searchProducts'))
+    await tillBox()
     // Opening the POS downloads the catalog for offline use.
     await vi.waitFor(async () => expect(await offlineDb.getCatalog(TENANT)).toBeDefined())
 
     setOnline(false)
     expect(await screen.findByText(t('offline.badge'))).toBeInTheDocument()
 
-    await searchFor('กาแฟ')
-    expect(await screen.findByText(t('offline.localResults'))).toBeInTheDocument()
-    // ... and says how old that copy is.
+    // The till says that selling goes on, and how old its copy of the items is.
+    const strip = screen.getByText(new RegExp(t('pos.grid.offline')))
     const { syncedAt } = (await offlineDb.getCatalog(TENANT))!
-    expect(
-      screen.getByText(t('offline.catalogSyncedAt', { time: formatDateTime(syncedAt) })),
-    ).toBeInTheDocument()
+    expect(strip).toHaveTextContent(
+      t('offline.catalogSyncedAt', { time: formatDateTime(syncedAt) }),
+    )
+    await searchFor('กาแฟ')
     fireEvent.click(await screen.findByRole('button', { name: /กาแฟกระป๋อง/ }))
-
-    const cart = within(screen.getByRole('region', { name: t('pos.cart') }))
-    fireEvent.click(cart.getByRole('button', { name: t('pos.checkout') }))
+    await pay()
 
     const saved = within(await screen.findByRole('dialog', { name: t('offline.savedTitle') }))
     expect(saved.getByText('฿19.26')).toBeInTheDocument() // ฿18 + 7%
@@ -104,13 +106,13 @@ describe('selling while offline', () => {
 
   it('says so when the product was never downloaded to this device', async () => {
     renderApp('/pos', 'Cashier')
-    await screen.findByLabelText(t('pos.searchProducts'))
+    await tillBox()
     setOnline(false)
 
     await searchFor('ไม่มีสินค้านี้')
 
-    expect(await screen.findByText(t('offline.localResults'))).toBeInTheDocument()
-    expect(screen.getByText(t('pos.noResults', { query: 'ไม่มีสินค้านี้' }))).toBeInTheDocument()
+    expect(await screen.findByText(new RegExp(t('pos.grid.offline')))).toBeInTheDocument()
+    expect(await screen.findByText(t('pos.noResults', { query: 'ไม่มีสินค้านี้' }))).toBeInTheDocument()
   })
 })
 
@@ -288,11 +290,8 @@ describe('not losing queued sales', () => {
     await seedQueue(HOUR, HOUR)
     renderApp('/pos', 'Cashier')
     await screen.findByRole('button', { name: t('offline.queueButton', { count: 2 }) })
-    // The first of that name is the one in the top bar; the warning has its own.
-    const signOut = () =>
-      fireEvent.click(screen.getAllByRole('button', { name: t('topbar.logout') })[0])
 
-    signOut()
+    await pressSignOut()
     const warning = within(await screen.findByRole('dialog', { name: t('offline.logoutTitle') }))
     expect(warning.getByText(t('offline.logoutWarning', { count: 2 }))).toBeInTheDocument()
 
@@ -301,7 +300,7 @@ describe('not losing queued sales', () => {
     expect(useAuthStore.getState().status).toBe('authenticated')
 
     // The file can be taken from here too, then sign out for real.
-    signOut()
+    await pressSignOut()
     fireEvent.click(warning.getByRole('button', { name: t('offline.exportFile') }))
     expect(downloadCsv).toHaveBeenCalledOnce()
     fireEvent.click(warning.getByRole('button', { name: t('topbar.logout') }))
@@ -312,9 +311,9 @@ describe('not losing queued sales', () => {
 
   it('signs out without asking when nothing is waiting', async () => {
     renderApp('/pos', 'Cashier')
-    await screen.findByLabelText(t('pos.searchProducts'))
+    await tillBox()
 
-    fireEvent.click(screen.getByRole('button', { name: t('topbar.logout') }))
+    await pressSignOut()
 
     await vi.waitFor(() => expect(useAuthStore.getState().status).toBe('anonymous'))
     expect(screen.queryByRole('dialog', { name: t('offline.logoutTitle') })).not.toBeInTheDocument()

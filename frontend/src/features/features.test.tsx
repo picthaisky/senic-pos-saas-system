@@ -5,6 +5,7 @@ import { useCartStore } from '@/features/pos/cart-store'
 import { DEFAULT_SHOP_SETTINGS } from '@/features/shop/api'
 import { mockShopSettings } from '@/mocks/mock-data'
 import { renderApp, signIn } from '@/test/render-app'
+import { cart as tillCart, pay, scan, tillBox } from '@/test/till'
 
 // Screen-level tests against the in-memory mock API (src/mocks/mock-data.ts), whose seed data
 // these tests rely on: "น้ำดื่ม 600 มล." costs ฿10 with barcode 8850000000001 and 120 in stock;
@@ -90,21 +91,18 @@ describe('point of sale', () => {
     // A shop registered for VAT whose prices are before tax.
     mockShopSettings.current = { ...DEFAULT_SHOP_SETTINGS, vatMode: 'Exclusive' }
     renderApp('/pos', 'Cashier')
-    const barcodeInput = await screen.findByLabelText(t('pos.scanBarcode'), { selector: 'input' })
+    await scan('8850000000001')
 
-    fireEvent.change(barcodeInput, { target: { value: '8850000000001' } })
-    fireEvent.submit(barcodeInput.closest('form')!)
-
-    const cart = within(screen.getByRole('region', { name: t('pos.cart') }))
+    const cart = tillCart()
     await cart.findByText('น้ำดื่ม 600 มล.')
     fireEvent.click(
       cart.getByRole('button', { name: t('pos.increaseNamed', { name: 'น้ำดื่ม 600 มล.' }) }),
     )
     // 2 × ฿10 + 7% tax
-    expect(cart.getByText('฿21.40')).toBeInTheDocument()
-    expect(cart.getByText('ภาษี (7%)')).toBeInTheDocument()
+    expect(cart.getByText(t('receipt.total')).closest('div')).toHaveTextContent('฿21.40')
+    expect(cart.getByText('ภาษีมูลค่าเพิ่ม 7%').closest('div')).toHaveTextContent('฿1.40')
 
-    fireEvent.click(cart.getByRole('button', { name: t('pos.checkout') }))
+    await pay()
 
     const receipt = within(await screen.findByRole('dialog', { name: t('pos.orderCreated') }))
     expect(receipt.getByText(/^ORD-\d{5}$/)).toBeInTheDocument()
@@ -114,7 +112,7 @@ describe('point of sale', () => {
 
   it('clears the cart from its header, only after the cashier confirms', async () => {
     renderApp('/pos', 'Cashier')
-    const barcodeInput = await screen.findByLabelText(t('pos.scanBarcode'), { selector: 'input' })
+    await tillBox()
     const region = screen.getByRole('region', { name: t('pos.cart') })
     const cart = within(region)
     const clear = within(region.querySelector('header')!).getByRole('button', {
@@ -122,8 +120,7 @@ describe('point of sale', () => {
     })
     expect(clear).toBeDisabled()
 
-    fireEvent.change(barcodeInput, { target: { value: '8850000000001' } })
-    fireEvent.submit(barcodeInput.closest('form')!)
+    await scan('8850000000001')
     await cart.findByText('น้ำดื่ม 600 มล.')
     expect(clear).toBeEnabled()
 
@@ -140,27 +137,28 @@ describe('point of sale', () => {
     expect(cart.getByText(t('pos.emptyCart'))).toBeInTheDocument()
   })
 
-  it('does not let an out-of-stock item be added from search', async () => {
+  it('does not add an item that is sold out, and says so when it is tapped', async () => {
     renderApp('/pos', 'Cashier')
-    const searchInput = await screen.findByLabelText(t('pos.searchProducts'))
-
-    fireEvent.change(searchInput, { target: { value: 'ช็อกโกแลต' } })
-    fireEvent.submit(searchInput.closest('form')!)
+    // As it is typed; no Enter is needed.
+    fireEvent.change(await tillBox(), { target: { value: 'ช็อกโกแลต' } })
 
     const product = await screen.findByRole('button', { name: /ช็อกโกแลตแท่ง/ })
-    expect(product).toBeDisabled()
+    expect(product).toHaveAttribute('aria-disabled', 'true')
     expect(within(product).getByText(t('pos.outOfStock'))).toBeInTheDocument()
+
+    fireEvent.click(product)
+    expect(
+      await screen.findByText(t('pos.notice.outOfStock', { name: 'ช็อกโกแลตแท่ง' })),
+    ).toBeInTheDocument()
+    expect(useCartStore.getState().lines).toHaveLength(0)
   })
 
   it('tells the cashier when a barcode matches nothing', async () => {
     renderApp('/pos', 'Cashier')
-    const barcodeInput = await screen.findByLabelText(t('pos.scanBarcode'), { selector: 'input' })
-
-    fireEvent.change(barcodeInput, { target: { value: '000' } })
-    fireEvent.submit(barcodeInput.closest('form')!)
+    await scan('9999999999999')
 
     expect(
-      await screen.findByText(t('pos.barcodeNotFound', { barcode: '000' })),
+      await screen.findByText(t('pos.barcodeNotFound', { barcode: '9999999999999' })),
     ).toBeInTheDocument()
   })
 })
@@ -193,14 +191,15 @@ describe('customers page', () => {
     renderApp('/customers')
     await screen.findByText('สมชาย ใจดี')
 
-    type(t('customers.firstName'), 'มานี')
-    type(t('customers.phone'), '12345')
-    const addButtons = screen.getAllByRole('button', { name: t('customers.addCustomer') })
-    fireEvent.click(addButtons[0])
-    expect(await screen.findByText(t('validation.phone'))).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: t('customers.addCustomer') }))
+    const dialog = within(screen.getByRole('dialog', { name: t('customers.addCustomer') }))
+    type(t('customers.firstName'), 'มานี', dialog)
+    type(t('customers.phone'), '12345', dialog)
+    fireEvent.click(dialog.getByRole('button', { name: t('common.save') }))
+    expect(await dialog.findByText(t('validation.phone'))).toBeInTheDocument()
 
-    type(t('customers.phone'), '0811111111')
-    fireEvent.click(addButtons[0])
+    type(t('customers.phone'), '0811111111', dialog)
+    fireEvent.click(dialog.getByRole('button', { name: t('common.save') }))
 
     expect(await screen.findByText(t('customers.created'))).toBeInTheDocument()
     expect(await screen.findByText('มานี')).toBeInTheDocument()

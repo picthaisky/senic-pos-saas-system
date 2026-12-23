@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from '@/app/App'
 import { api } from '@/lib/api'
 import { env } from '@/lib/env'
-import '@/i18n'
+import { i18nReady } from '@/i18n'
 import '@/styles/index.css'
 
 async function start() {
@@ -13,6 +13,7 @@ async function start() {
     installMockApi(api)
   }
 
+  await i18nReady
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

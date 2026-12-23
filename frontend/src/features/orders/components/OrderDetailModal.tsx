@@ -21,20 +21,16 @@ export function OrderDetailModal({ order, onClose, onCancelOrder }: OrderDetailM
       open
       onClose={onClose}
       title={order.orderNumber}
+      phone="full"
       footer={
-        <>
-          {onCancelOrder && (
-            <Button variant="danger" onClick={onCancelOrder}>
-              <Ban className="size-5" />
-              {t('orders.cancelOrder')}
-            </Button>
-          )}
+        // As wide as their words, in two rows where a phone has no room for one.
+        <div className="flex flex-wrap justify-end gap-2 max-md:*:grow">
           <PrintReceiptButton order={order} />
           <ReceiptPdfButton order={order} />
           <Button variant="secondary" onClick={onClose}>
             {t('common.close')}
           </Button>
-        </>
+        </div>
       }
     >
       <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -129,6 +125,17 @@ export function OrderDetailModal({ order, onClose, onCancelOrder }: OrderDetailM
           </>
         )}
       </dl>
+
+      {/* At the end of the bill and not beside "Print": a slip of the finger there must not
+          start taking a sale back. */}
+      {onCancelOrder && (
+        <div className="mt-6 border-t border-border pt-4">
+          <Button variant="danger-ghost" onClick={onCancelOrder}>
+            <Ban className="size-5" aria-hidden="true" />
+            {t('orders.cancelOrder')}
+          </Button>
+        </div>
+      )}
     </Modal>
   )
 }

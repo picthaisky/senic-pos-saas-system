@@ -1,52 +1,57 @@
-import { Download } from 'lucide-react'
-import { useState } from 'react'
+import { Banknote, ChevronDown, Download, Receipt, ShoppingBag, TriangleAlert } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { NoSalesIllustration } from '@/components/illustrations'
 import {
   Button,
   Card,
+  Chip,
+  ChipGroup,
   type Column,
   DataTable,
-  ErrorState,
-  Input,
+  EmptyState,
+  KpiCard,
   PageHeader,
+  PHONE_QUERY,
+  useMediaQuery,
 } from '@/components/ui'
 import { SalesChart } from '@/features/dashboard/components/SalesChart'
 import { useFeature } from '@/features/subscription/api'
+import { LockedFeatureButton } from '@/features/subscription/components/LockedFeatureButton'
 import { cn } from '@/lib/cn'
 import { saveFile } from '@/lib/export-csv'
-import { formatCurrency, formatDay, formatNumber, toIsoDate } from '@/lib/format'
+import { formatCurrency, formatDay, formatIsoDay, formatNumber } from '@/lib/format'
 import { toast } from '@/stores/toast'
 import { reportsApi, type SalesReport, useSalesReport } from '../api'
+import { useAddress } from '../shared/address'
+import { cannotLoad } from '../shared/load'
+import { LoadProblem } from '../shared/LoadProblem'
+import { OpenLink } from '../shared/OpenLink'
+import { isComplete, lastDaysParams, type Period, periodOf } from '../shared/period'
+import { PeriodChips, PeriodDates } from '../shared/PeriodFilter'
+import { ProfitCard } from '../shared/ProfitCard'
+import { Skeleton } from '../shared/Skeleton'
 
 const VIEWS = ['byDay', 'byItem', 'byCategory', 'byCashier', 'byPaymentMethod'] as const
 type View = (typeof VIEWS)[number]
 
+const DEFAULT_DAYS = 30
+
 /** The longest list shown on screen; the spreadsheet always has every row. */
 const MAX_ROWS = 100
 
-function daysAgo(days: number): string {
-  const date = new Date()
-  date.setDate(date.getDate() - days)
-  return toIsoDate(date)
-}
-
-const money = (value: number) => <span className="tabular-nums">{formatCurrency(value)}</span>
-/** A dash where the cost was not recorded, so no profit can be worked out. */
-const moneyOrDash = (value: number | null) =>
-  value === null ? <span className="text-muted">–</span> : money(value)
-const count = (value: number) => <span className="tabular-nums">{formatNumber(value)}</span>
-
 export function ReportsPage() {
   const { t, i18n } = useTranslation()
-  const [from, setFrom] = useState(() => daysAgo(29))
-  const [to, setTo] = useState(() => daysAgo(0))
-  const [view, setView] = useState<View>('byDay')
+  const address = useAddress()
+  const period = periodOf(address.params, DEFAULT_DAYS)
+  const view = VIEWS.find((name) => name === address.params.get('view')) ?? 'byDay'
+  const onlyWithoutCost = address.params.get('noCost') === '1'
   const [downloading, setDownloading] = useState(false)
   const canExport = useFeature('reports_export')
 
   // An emptied or reversed period is not sent: the last good report stays on screen.
-  const reversed = from !== '' && to !== '' && from > to
-  const valid = from !== '' && to !== '' && !reversed
+  const { from, to } = period
+  const valid = isComplete(period)
   const report = useSalesReport({ from, to }, valid)
   const data = report.data
 
@@ -65,32 +70,13 @@ export function ReportsPage() {
     }
   }
 
-  const tiles: { label: string; value: string; hint?: string }[] = data
-    ? [
-        { label: t('reports.netSales'), value: formatCurrency(data.totals.netSales) },
-        { label: t('reports.orders'), value: formatNumber(data.totals.orderCount) },
-        { label: t('reports.average'), value: formatCurrency(data.totals.averageOrderValue) },
-        { label: t('reports.discounts'), value: formatCurrency(data.totals.discounts) },
-        {
-          label: t('reports.grossProfit'),
-          value: formatCurrency(data.totals.grossProfit),
-          hint: t('reports.margin', { percent: formatNumber(data.totals.grossMarginPercent) }),
-        },
-        // A shop without VAT has no tax to show.
-        ...(data.totals.taxAmount > 0
-          ? [{ label: t('reports.tax'), value: formatCurrency(data.totals.taxAmount) }]
-          : []),
-        { label: t('reports.cancelled'), value: formatNumber(data.totals.cancelledCount) },
-      ]
-    : []
-
   return (
     <>
       <PageHeader
         title={t('nav.reports')}
         actions={
           // The spreadsheet is a feature of the plan; the report on screen is not.
-          canExport && (
+          canExport ? (
             <Button
               variant="secondary"
               disabled={!valid || !data}
@@ -100,334 +86,397 @@ export function ReportsPage() {
               {!downloading && <Download className="size-5" />}
               {t('reports.download')}
             </Button>
+          ) : (
+            <LockedFeatureButton label={t('reports.download')} />
           )
         }
       />
 
-      <Card>
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:max-w-xl">
-          <Input
-            label={t('orders.from')}
-            type="date"
-            value={from}
-            max={to || undefined}
-            onChange={(event) => setFrom(event.target.value)}
-          />
-          <Input
-            label={t('orders.to')}
-            type="date"
-            value={to}
-            min={from || undefined}
-            error={reversed ? t('orders.rangeInvalid') : undefined}
-            onChange={(event) => setTo(event.target.value)}
-          />
-        </div>
+      <div className="flex flex-col gap-4">
+        <PeriodChips address={address} period={period} defaultDays={DEFAULT_DAYS} />
+        <PeriodDates address={address} period={period} />
 
-        {report.isError ? (
-          <ErrorState
-            message={t('common.loadFailed')}
-            action={
-              <Button variant="secondary" onClick={() => void report.refetch()}>
-                {t('common.retry')}
-              </Button>
-            }
-          />
+        {data ? (
+          <div
+            className={cn(
+              'flex min-w-0 flex-col gap-4 transition-opacity',
+              report.isPlaceholderData && 'opacity-60',
+            )}
+          >
+            <Totals totals={data.totals} period={period} />
+            {data.totals.salesWithoutCost > 0 && (
+              <div className="flex items-start gap-2 rounded-xl bg-warning-soft px-4 py-3 text-sm">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+                <p>
+                  {t('reports.withoutCost', {
+                    amount: formatCurrency(data.totals.salesWithoutCost),
+                  })}{' '}
+                  {t('reports.costForNextSales')}
+                </p>
+              </div>
+            )}
+            <Card className="min-w-0">
+              <ChipGroup label={t('reports.view')} scroll>
+                {VIEWS.map((option) => (
+                  <Chip
+                    key={option}
+                    compact
+                    pressed={view === option}
+                    onClick={() =>
+                      address.change({ view: option === 'byDay' ? null : option, noCost: null })
+                    }
+                  >
+                    {t(`reports.views.${option}`)}
+                  </Chip>
+                ))}
+              </ChipGroup>
+              {view === 'byItem' && (onlyWithoutCost || data.totals.salesWithoutCost > 0) && (
+                <div className="mt-3">
+                  <Chip
+                    compact
+                    pressed={onlyWithoutCost}
+                    onClick={() => address.change({ noCost: onlyWithoutCost ? null : '1' })}
+                  >
+                    {t('reports.onlyNoCost')}
+                  </Chip>
+                </div>
+              )}
+              <div className="mt-4">
+                <ReportTable view={view} report={data} onlyWithoutCost={onlyWithoutCost} />
+              </div>
+              <Explanation />
+            </Card>
+          </div>
+        ) : cannotLoad(report) ? (
+          <Card>
+            <LoadProblem query={report} />
+          </Card>
         ) : (
-          <>
-            {data && (
-              <section aria-label={t('reports.totals')}>
-                <dl className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-                  {tiles.map((tile) => (
-                    <div key={tile.label} className="rounded-lg border border-border px-4 py-3">
-                      <dt className="text-sm text-muted">{tile.label}</dt>
-                      <dd className="mt-1 text-lg font-semibold tabular-nums">{tile.value}</dd>
-                      {tile.hint && (
-                        <dd className="text-xs text-muted tabular-nums">{tile.hint}</dd>
-                      )}
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            )}
-
-            <div role="group" aria-label={t('reports.view')} className="mb-3 flex flex-wrap gap-2">
-              {VIEWS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  aria-pressed={view === option}
-                  onClick={() => setView(option)}
-                  className={cn(
-                    'rounded-full border px-4 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary',
-                    view === option
-                      ? 'border-primary bg-primary text-primary-fg'
-                      : 'border-border bg-surface hover:bg-surface-muted',
-                  )}
-                >
-                  {t(`reports.views.${option}`)}
-                </button>
-              ))}
-            </div>
-
-            <ReportTable view={view} report={data} loading={report.isLoading} />
-            <p className="mt-3 text-sm text-muted">{t('reports.note')}</p>
-            <p className="mt-1 text-sm text-muted">{t('reports.profitNote')}</p>
-            {data && data.totals.salesWithoutCost > 0 && (
-              <p className="mt-2 rounded-lg bg-warning/15 px-3 py-2 text-sm">
-                {t('reports.withoutCost', {
-                  amount: formatCurrency(data.totals.salesWithoutCost),
-                })}
-              </p>
-            )}
-          </>
+          valid && (
+            <Card>
+              <Skeleton className="min-h-80" />
+            </Card>
+          )
         )}
-      </Card>
+      </div>
     </>
   )
 }
 
-interface ReportTableProps {
-  view: View
-  report: SalesReport | undefined
-  loading: boolean
-}
-
-function ReportTable({ view, report, loading }: ReportTableProps) {
+/** The figures of the period: four large ones, and the rest in a row under them. */
+function Totals({ totals, period }: { totals: SalesReport['totals']; period: Period }) {
   const { t } = useTranslation()
-  const caption = t(`reports.views.${view}`)
-  const empty = t('reports.empty')
-
-  /** Long lists are cut on screen, and the page says so. */
-  function cut<T>(rows: T[] | undefined) {
-    const all = rows ?? []
-    return {
-      rows: all.slice(0, MAX_ROWS),
-      more:
-        all.length > MAX_ROWS ? (
-          <p className="mt-2 text-sm text-muted">
-            {t('reports.cut', { shown: MAX_ROWS, total: formatNumber(all.length) })}
-          </p>
-        ) : null,
-    }
-  }
-
-  if (view === 'byDay') {
-    type Row = SalesReport['byDay'][number]
-    const columns: Column<Row>[] = [
-      { key: 'date', header: t('reports.date'), cell: (row) => formatDay(row.date) },
-      {
-        key: 'orders',
-        header: t('reports.orders'),
-        align: 'right',
-        cell: (row) => count(row.orderCount),
-      },
-      {
-        key: 'net',
-        header: t('reports.netSales'),
-        align: 'right',
-        cell: (row) => money(row.netSales),
-      },
-    ]
-    // Newest day first: that is the one people look for.
-    const { rows, more } = cut(report ? [...report.byDay].reverse() : undefined)
-    return (
-      <>
-        {report && report.byDay.length > 1 && (
-          <div className="mb-4">
-            <SalesChart
-              withTable={false}
-              data={report.byDay.map((row) => ({
-                date: row.date,
-                total: row.netSales,
-                orderCount: row.orderCount,
-              }))}
-            />
-          </div>
-        )}
-        <DataTable
-          caption={caption}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.date}
-          loading={loading}
-          empty={empty}
-        />
-        {more}
-      </>
-    )
-  }
-
-  if (view === 'byItem') {
-    type Row = SalesReport['byItem'][number]
-    const columns: Column<Row>[] = [
-      {
-        key: 'name',
-        header: t('reports.item'),
-        cell: (row) => <span className="font-medium">{row.name}</span>,
-      },
-      {
-        key: 'category',
-        header: t('reports.category'),
-        cell: (row) =>
-          row.category ?? <span className="text-muted">{t('reports.noCategory')}</span>,
-      },
-      {
-        key: 'quantity',
-        header: t('reports.quantity'),
-        align: 'right',
-        cell: (row) => count(row.quantity),
-      },
-      {
-        key: 'amount',
-        header: t('reports.amount'),
-        align: 'right',
-        cell: (row) => money(row.amount),
-      },
-      {
-        key: 'cost',
-        header: t('reports.cost'),
-        align: 'right',
-        cell: (row) => moneyOrDash(row.cost),
-      },
-      {
-        key: 'profit',
-        header: t('reports.grossProfit'),
-        align: 'right',
-        cell: (row) => moneyOrDash(row.profit),
-      },
-    ]
-    const { rows, more } = cut(report?.byItem)
-    return (
-      <>
-        <DataTable
-          caption={caption}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.inventoryItemId}
-          loading={loading}
-          empty={empty}
-        />
-        {more}
-      </>
-    )
-  }
-
-  if (view === 'byCategory') {
-    type Row = SalesReport['byCategory'][number]
-    const columns: Column<Row>[] = [
-      {
-        key: 'category',
-        header: t('reports.category'),
-        cell: (row) =>
-          row.category ?? <span className="text-muted">{t('reports.noCategory')}</span>,
-      },
-      {
-        key: 'quantity',
-        header: t('reports.quantity'),
-        align: 'right',
-        cell: (row) => count(row.quantity),
-      },
-      {
-        key: 'amount',
-        header: t('reports.amount'),
-        align: 'right',
-        cell: (row) => money(row.amount),
-      },
-      {
-        key: 'cost',
-        header: t('reports.cost'),
-        align: 'right',
-        cell: (row) => moneyOrDash(row.cost),
-      },
-      {
-        key: 'profit',
-        header: t('reports.grossProfit'),
-        align: 'right',
-        cell: (row) => moneyOrDash(row.profit),
-      },
-    ]
-    const { rows, more } = cut(report?.byCategory)
-    return (
-      <>
-        <DataTable
-          caption={caption}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.category ?? ''}
-          loading={loading}
-          empty={empty}
-        />
-        {more}
-      </>
-    )
-  }
-
-  if (view === 'byCashier') {
-    type Row = SalesReport['byCashier'][number]
-    const columns: Column<Row>[] = [
-      {
-        key: 'name',
-        header: t('reports.cashier'),
-        cell: (row) =>
-          row.name ?? <span className="text-muted">{t('reports.unknownCashier')}</span>,
-      },
-      {
-        key: 'orders',
-        header: t('reports.orders'),
-        align: 'right',
-        cell: (row) => count(row.orderCount),
-      },
-      {
-        key: 'net',
-        header: t('reports.netSales'),
-        align: 'right',
-        cell: (row) => money(row.netSales),
-      },
-    ]
-    const { rows, more } = cut(report?.byCashier)
-    return (
-      <>
-        <DataTable
-          caption={caption}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.userId ?? ''}
-          loading={loading}
-          empty={empty}
-        />
-        {more}
-      </>
-    )
-  }
-
-  type Row = SalesReport['byPaymentMethod'][number]
-  const columns: Column<Row>[] = [
+  const days = new URLSearchParams(
+    period.preset ? lastDaysParams(period.preset) : { from: period.from, to: period.to },
+  )
+  const small: { label: string; value: string; note?: string; link?: string }[] = [
+    { label: t('reports.discounts'), value: formatCurrency(totals.discounts) },
+    // A shop without VAT has no tax to show.
+    ...(totals.taxAmount > 0
+      ? [
+          { label: t('reports.tax'), value: formatCurrency(totals.taxAmount) },
+          {
+            label: t('reports.beforeVat'),
+            value: formatCurrency(totals.netSales - totals.taxAmount),
+          },
+        ]
+      : []),
     {
-      key: 'method',
-      header: t('orders.payment'),
-      cell: (row) => t(`payment.${row.paymentMethod}`),
-    },
-    {
-      key: 'orders',
-      header: t('reports.orders'),
-      align: 'right',
-      cell: (row) => count(row.orderCount),
-    },
-    {
-      key: 'net',
-      header: t('reports.netSales'),
-      align: 'right',
-      cell: (row) => money(row.netSales),
+      label: t('reports.cancelled'),
+      value: formatNumber(totals.cancelledCount),
+      note: t('reports.cancelledHint'),
+      link: totals.cancelledCount > 0 ? `/orders?status=Cancelled&${days.toString()}` : undefined,
     },
   ]
+
   return (
-    <DataTable
-      caption={caption}
-      columns={columns}
-      rows={report?.byPaymentMethod ?? []}
-      rowKey={(row) => row.paymentMethod}
-      loading={loading}
-      empty={empty}
-    />
+    <section aria-label={t('reports.totals')} className="flex flex-col gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+        <KpiCard
+          icon={Banknote}
+          label={t('reports.netSales')}
+          value={formatCurrency(totals.netSales)}
+          note={t('dashboard.netSalesHint')}
+        />
+        <KpiCard
+          icon={ShoppingBag}
+          label={t('reports.orders')}
+          value={formatNumber(totals.orderCount)}
+          note={t('dashboard.ordersHint')}
+          action={
+            totals.orderCount > 0 && (
+              <OpenLink to={`/orders?status=Completed&${days.toString()}`}>
+                {t('dashboard.viewBills')}
+              </OpenLink>
+            )
+          }
+        />
+        <KpiCard
+          icon={Receipt}
+          label={t('reports.average')}
+          value={formatCurrency(totals.averageOrderValue)}
+        />
+        <ProfitCard totals={totals} />
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-border bg-surface px-4 py-3 shadow-card sm:flex sm:flex-wrap sm:gap-x-10 sm:px-5">
+        {small.map((figure) => (
+          <div key={figure.label} className="min-w-0">
+            <dt className="text-sm text-muted">{figure.label}</dt>
+            <dd className="font-semibold tabular-nums">{figure.value}</dd>
+            {figure.note && <dd className="text-xs text-muted">{figure.note}</dd>}
+            {figure.link && (
+              <dd>
+                <OpenLink to={figure.link}>{t('dashboard.viewBills')}</OpenLink>
+              </dd>
+            )}
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
+function Explanation() {
+  const { t } = useTranslation()
+  return (
+    <details className="group mt-4 text-sm text-muted">
+      <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 rounded font-medium text-fg [&::-webkit-details-marker]:hidden">
+        <ChevronDown
+          className="size-4 transition-transform group-open:rotate-180"
+          aria-hidden="true"
+        />
+        {t('reports.how')}
+      </summary>
+      <div className="flex max-w-prose flex-col gap-2 pb-1">
+        <p>{t('reports.note')}</p>
+        <p>{t('reports.profitNote')}</p>
+        <p>{t('reports.cancelNote')}</p>
+      </div>
+    </details>
+  )
+}
+
+/** A dash where the cost was not recorded, so no profit can be worked out. */
+const moneyOrDash = (value: number | null) =>
+  value === null ? <span className="text-muted">–</span> : formatCurrency(value)
+
+interface ReportTableProps {
+  view: View
+  report: SalesReport
+  onlyWithoutCost: boolean
+}
+
+function ReportTable({ view, report, onlyWithoutCost }: ReportTableProps) {
+  const { t } = useTranslation()
+  const phone = useMediaQuery(PHONE_QUERY)
+  const caption = t(`reports.views.${view}`)
+
+  /** Bills and net sales, the figures of the views that are not about goods. */
+  function sales<T extends { orderCount: number; netSales: number }>(): Column<T>[] {
+    return [
+      {
+        key: 'orders',
+        header: t('reports.orders'),
+        align: 'right',
+        card: 'subtitle',
+        // A card has no headers, so the number needs its unit.
+        cell: (row) =>
+          phone
+            ? t('dashboard.ordersCount', { count: row.orderCount })
+            : formatNumber(row.orderCount),
+      },
+      {
+        key: 'net',
+        header: t('reports.netSales'),
+        align: 'right',
+        card: 'amount',
+        cell: (row) => formatCurrency(row.netSales),
+      },
+    ]
+  }
+
+  function goods<
+    T extends { quantity: number; amount: number; cost: number | null; profit: number | null },
+  >(): Column<T>[] {
+    return [
+      {
+        key: 'quantity',
+        header: t('reports.quantity'),
+        align: 'right',
+        cell: (row) => formatNumber(row.quantity),
+      },
+      {
+        key: 'amount',
+        header: t('reports.amount'),
+        align: 'right',
+        card: 'amount',
+        cell: (row) => formatCurrency(row.amount),
+      },
+      {
+        key: 'cost',
+        header: t('reports.cost'),
+        align: 'right',
+        cell: (row) => moneyOrDash(row.cost),
+      },
+      {
+        key: 'profit',
+        header: t('reports.grossProfit'),
+        align: 'right',
+        cell: (row) => moneyOrDash(row.profit),
+      },
+    ]
+  }
+
+  const category = (name: string | null) =>
+    name ?? <span className="text-muted">{t('reports.noCategory')}</span>
+
+  switch (view) {
+    case 'byDay': {
+      // "1 Jan" twice in one list is two different days.
+      const twoYears = report.from.slice(0, 4) !== report.to.slice(0, 4)
+      return (
+        <>
+          {report.totals.orderCount > 0 && report.byDay.length > 1 && (
+            <div className="mb-4">
+              <SalesChart
+                withTable={false}
+                data={report.byDay.map((row) => ({
+                  date: row.date,
+                  total: row.netSales,
+                  orderCount: row.orderCount,
+                }))}
+              />
+            </div>
+          )}
+          <Rows
+            caption={caption}
+            columns={[
+              {
+                key: 'date',
+                header: t('reports.date'),
+                cell: (row) => (twoYears ? formatIsoDay(row.date) : formatDay(row.date)),
+              },
+              ...sales<SalesReport['byDay'][number]>(),
+            ]}
+            // Newest day first: that is the one people look for.
+            rows={[...report.byDay].reverse()}
+            rowKey={(row) => row.date}
+          />
+        </>
+      )
+    }
+    case 'byItem':
+      return (
+        <Rows
+          caption={caption}
+          columns={[
+            {
+              key: 'name',
+              header: t('reports.item'),
+              cell: (row) => <span className="font-medium">{row.name}</span>,
+            },
+            {
+              key: 'category',
+              header: t('reports.category'),
+              card: 'subtitle',
+              cell: (row) => category(row.category),
+            },
+            ...goods<SalesReport['byItem'][number]>(),
+          ]}
+          rows={onlyWithoutCost ? report.byItem.filter((row) => row.cost === null) : report.byItem}
+          rowKey={(row) => row.inventoryItemId}
+          empty={
+            onlyWithoutCost && report.byItem.length > 0
+              ? t(
+                  report.totals.salesWithoutCost > 0
+                    ? 'reports.noneWithoutCost'
+                    : 'reports.noneMissing',
+                )
+              : undefined
+          }
+        />
+      )
+    case 'byCategory':
+      return (
+        <Rows
+          caption={caption}
+          columns={[
+            {
+              key: 'category',
+              header: t('reports.category'),
+              cell: (row) => category(row.category),
+            },
+            ...goods<SalesReport['byCategory'][number]>(),
+          ]}
+          rows={report.byCategory}
+          rowKey={(row) => row.category ?? ''}
+        />
+      )
+    case 'byCashier':
+      return (
+        <Rows
+          caption={caption}
+          columns={[
+            {
+              key: 'name',
+              header: t('reports.cashier'),
+              cell: (row) =>
+                row.name ?? <span className="text-muted">{t('reports.unknownCashier')}</span>,
+            },
+            ...sales<SalesReport['byCashier'][number]>(),
+          ]}
+          rows={report.byCashier}
+          rowKey={(row) => row.userId ?? ''}
+        />
+      )
+    case 'byPaymentMethod':
+      return (
+        <Rows
+          caption={caption}
+          columns={[
+            {
+              key: 'method',
+              header: t('orders.payment'),
+              cell: (row) => t(`payment.${row.paymentMethod}`),
+            },
+            ...sales<SalesReport['byPaymentMethod'][number]>(),
+          ]}
+          rows={report.byPaymentMethod}
+          rowKey={(row) => row.paymentMethod}
+        />
+      )
+  }
+}
+
+interface RowsProps<T> {
+  caption: string
+  columns: Column<T>[]
+  rows: T[]
+  rowKey: (row: T) => string
+  /** Why there are no rows, when it is not that nothing was sold. */
+  empty?: ReactNode
+}
+
+/** One table of the report. Long lists are cut on screen, and the page says so. */
+function Rows<T>({ caption, columns, rows, rowKey, empty }: RowsProps<T>) {
+  const { t } = useTranslation()
+  return (
+    <>
+      <DataTable
+        caption={caption}
+        columns={columns}
+        rows={rows.slice(0, MAX_ROWS)}
+        rowKey={rowKey}
+        cards
+        empty={
+          empty ?? <EmptyState title={t('reports.empty')} illustration={<NoSalesIllustration />} />
+        }
+      />
+      {rows.length > MAX_ROWS && (
+        <p className="mt-2 text-sm text-muted">
+          {t('reports.cut', { shown: MAX_ROWS, total: formatNumber(rows.length) })}
+        </p>
+      )}
+    </>
   )
 }

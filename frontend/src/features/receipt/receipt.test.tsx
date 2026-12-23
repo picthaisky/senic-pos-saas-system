@@ -5,6 +5,7 @@ import { DEFAULT_SHOP_SETTINGS, type ShopSettings } from '@/features/shop/api'
 import i18n from '@/i18n'
 import { mockShopSettings } from '@/mocks/mock-data'
 import { renderApp } from '@/test/render-app'
+import { cart, pay, scan } from '@/test/till'
 import { Receipt } from './Receipt'
 
 const t = i18n.t.bind(i18n)
@@ -170,12 +171,9 @@ describe('printing', () => {
 
   it('prints the receipt of the sale just made, and clears it once the browser is done', async () => {
     renderApp('/pos', 'Cashier')
-    const barcode = await screen.findByLabelText(t('pos.scanBarcode'), { selector: 'input' })
-    fireEvent.change(barcode, { target: { value: '8850000000001' } })
-    fireEvent.submit(barcode.closest('form')!)
-    const cart = within(screen.getByRole('region', { name: t('pos.cart') }))
-    await cart.findByText('น้ำดื่ม 600 มล.')
-    fireEvent.click(cart.getByRole('button', { name: t('pos.checkout') }))
+    await scan('8850000000001')
+    await cart().findByText('น้ำดื่ม 600 มล.')
+    await pay()
     const dialog = within(await screen.findByRole('dialog', { name: t('pos.orderCreated') }))
     expect(document.querySelector('.receipt-print')).toBeNull()
 
