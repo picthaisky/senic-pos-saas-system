@@ -25,6 +25,8 @@ export interface LowStockEvent {
 /** A sale was recorded somewhere in the shop: the figures on screen are out of date. */
 export function onOrderCreated() {
   void queryClient.invalidateQueries({ queryKey: DASHBOARD_KEY })
+  // The figures of today on the dashboard come from the sales report.
+  void queryClient.invalidateQueries({ queryKey: ['reports'] })
   void queryClient.invalidateQueries({ queryKey: INVENTORY_KEY })
 }
 

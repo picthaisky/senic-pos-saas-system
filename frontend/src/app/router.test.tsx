@@ -1,8 +1,15 @@
-import { screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import i18n from '@/i18n'
 import { renderApp } from '@/test/render-app'
 
-const navLinks = () => screen.getAllByRole('link').map((link) => link.getAttribute('href'))
+/** Where the menu leads; null when there is no menu. */
+const navLinks = () => {
+  const menu = screen.queryByRole('navigation', { name: i18n.t('nav.main') })
+  if (!menu) return null
+  return within(menu)
+    .getAllByRole('link')
+    .map((link) => link.getAttribute('href'))
+}
 
 describe('routing', () => {
   it('sends anonymous visitors to the login page and remembers where they were going', async () => {
@@ -58,12 +65,29 @@ describe('routing', () => {
     ])
   })
 
-  it('hides restricted menu items from a cashier and blocks the page itself', async () => {
-    renderApp('/inventory', 'Cashier')
+  it('offers a cashier no other page than the till and blocks the pages themselves', async () => {
+    const router = renderApp('/inventory', 'Cashier')
 
     await screen.findByRole('heading', { name: i18n.t('forbidden.title') })
-    expect(navLinks()).not.toContain('/inventory')
-    expect(navLinks()).toContain('/pos')
+    expect(screen.queryByRole('link', { name: i18n.t('nav.inventory') })).not.toBeInTheDocument()
+
+    // One page is no menu; the way back is on the page.
+    expect(navLinks()).toBeNull()
+    fireEvent.click(screen.getByRole('link', { name: i18n.t('forbidden.back') }))
+    await screen.findByRole('heading', { name: i18n.t('nav.pos') })
+    expect(router.state.location.pathname).toBe('/pos')
+  })
+
+  it('says so when an address has no page, instead of opening another one', async () => {
+    const router = renderApp('/no-such-page', 'Viewer')
+
+    await screen.findByRole('heading', { name: i18n.t('notFound.title') })
+    expect(router.state.location.pathname).toBe('/no-such-page')
+    expect(navLinks()).toContain('/orders')
+    expect(screen.getByRole('link', { name: i18n.t('forbidden.back') })).toHaveAttribute(
+      'href',
+      '/',
+    )
   })
 
   it('starts a cashier on the till, because the API does not show them sales figures', async () => {
@@ -71,7 +95,7 @@ describe('routing', () => {
 
     await screen.findByRole('heading', { name: i18n.t('nav.pos') })
     expect(router.state.location.pathname).toBe('/pos')
-    expect(navLinks()).toEqual(['/pos'])
+    expect(navLinks()).toBeNull()
   })
 
   it('starts a viewer on the dashboard and keeps them out of the till', async () => {

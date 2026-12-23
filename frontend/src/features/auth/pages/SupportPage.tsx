@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation, useNavigate } from 'react-router'
-import { HOME_PATH, LOGIN_PATH } from '@/app/navigation'
+import { useLocation, useNavigate } from 'react-router'
+import { HOME_PATH } from '@/app/navigation'
 import { PageSpinner } from '@/components/ui'
 import { errorMessage, getStatus } from '@/lib/api'
 import { queryClient } from '@/lib/query-client'
 import { type AuthSession, useAuthStore } from '@/stores/auth'
 import { authApi } from '../api'
+import { AuthLayout } from '../components/AuthLayout'
+import { Notice } from '../components/Notice'
+import { ToSignIn } from '../components/ToSignIn'
 
 function tokenIn(hash: string): string | null {
   return new URLSearchParams(hash.replace(/^#/, '')).get('token') || null
@@ -72,25 +75,15 @@ export function SupportPage() {
           : errorMessage(error, t('common.error'))
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-8 shadow-sm">
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <img src="/logo.svg" alt="" className="size-14" />
-          <h1 className="text-2xl font-semibold">{t('support.title')}</h1>
+    <AuthLayout title={t('support.title')}>
+      {message === null ? (
+        <PageSpinner />
+      ) : (
+        <div className="flex flex-col gap-4">
+          <Notice tone="danger">{message}</Notice>
+          <ToSignIn />
         </div>
-        {message === null ? (
-          <PageSpinner />
-        ) : (
-          <div className="flex flex-col gap-4">
-            <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
-              {message}
-            </p>
-            <Link to={LOGIN_PATH} className="text-center text-sm text-primary hover:underline">
-              {t('recovery.toSignIn')}
-            </Link>
-          </div>
-        )}
-      </div>
-    </main>
+      )}
+    </AuthLayout>
   )
 }

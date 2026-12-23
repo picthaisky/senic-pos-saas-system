@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { Button, Input, Modal, Select } from '@/components/ui'
+import { FormError } from '@/features/reports/shared/FormError'
 import { errorMessage, getProblem } from '@/lib/api'
 import { ROLES, useAuthStore } from '@/stores/auth'
 import { toast } from '@/stores/toast'
@@ -17,6 +18,8 @@ interface UserFormModalProps {
   isSelf: boolean
   onClose: () => void
 }
+
+const isEmailTaken = (error: unknown) => getProblem(error)?.code === 'user_email_taken'
 
 /** Mount it only while open (with a `key` per user) so the form starts from fresh values. */
 export function UserFormModal({ user, isSelf, onClose }: UserFormModalProps) {
@@ -72,10 +75,7 @@ export function UserFormModal({ user, isSelf, onClose }: UserFormModalProps) {
     if (user) {
       update.mutate(
         { id: user.id, changes: { name: values.name, role: isSelf ? undefined : values.role } },
-        {
-          onSuccess,
-          onError: (error) => toast.error(errorMessage(error, t('common.error'))),
-        },
+        { onSuccess },
       )
     } else {
       create.mutate(
@@ -83,26 +83,31 @@ export function UserFormModal({ user, isSelf, onClose }: UserFormModalProps) {
         {
           onSuccess,
           onError: (error) => {
-            if (getProblem(error)?.code === 'user_email_taken')
-              setError('email', { message: t('users.emailTaken') })
-            else toast.error(errorMessage(error, t('common.error')))
+            if (isEmailTaken(error)) setError('email', { message: t('users.emailTaken') })
           },
         },
       )
     }
   })
 
+  const sending = create.isPending || update.isPending
+  const problem = create.error ?? update.error
+  // The taken email is said under its field.
+  const failed = problem !== null && !isEmailTaken(problem)
+
   return (
     <Modal
       open
       onClose={onClose}
+      locked={sending}
       title={user ? t('users.editUser') : t('users.addUser')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <FormError message={failed ? errorMessage(problem, t('common.error')) : null} />
+          <Button variant="secondary" disabled={sending} onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form={formId} loading={create.isPending || update.isPending}>
+          <Button type="submit" form={formId} loading={sending}>
             {t('common.save')}
           </Button>
         </>

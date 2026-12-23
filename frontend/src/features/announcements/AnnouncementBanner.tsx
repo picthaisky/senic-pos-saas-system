@@ -8,9 +8,9 @@ import { type Announcement, SEVERITIES, type Severity, useAnnouncements } from '
 import { dismissalOf, readDismissed, rememberDismissed } from './dismissals'
 
 const looks: Record<Severity, { box: string; icon: LucideIcon; iconClass: string }> = {
-  Info: { box: 'bg-primary/10', icon: Info, iconClass: 'text-primary' },
-  Warning: { box: 'bg-warning/15', icon: TriangleAlert, iconClass: 'text-warning' },
-  Critical: { box: 'bg-danger/15', icon: OctagonAlert, iconClass: 'text-danger' },
+  Info: { box: 'bg-primary-soft', icon: Info, iconClass: 'text-primary' },
+  Warning: { box: 'bg-warning-soft', icon: TriangleAlert, iconClass: 'text-warning' },
+  Critical: { box: 'bg-danger-soft', icon: OctagonAlert, iconClass: 'text-danger' },
 }
 
 /**
@@ -132,8 +132,8 @@ function AnnouncementItem({
       </div>
       <Button
         variant="ghost"
-        size="icon"
-        className="-my-1 size-8"
+        size="icon-sm"
+        className="-my-1"
         aria-label={dismissLabel}
         title={dismissLabel}
         onClick={onDismiss}

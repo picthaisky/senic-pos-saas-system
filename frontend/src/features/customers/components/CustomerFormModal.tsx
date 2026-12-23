@@ -4,20 +4,22 @@ import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { Button, Input, Modal } from '@/components/ui'
-import { getStatus } from '@/lib/api'
+import { FormError } from '@/features/reports/shared/FormError'
+import { errorMessage, getStatus } from '@/lib/api'
 import { toast } from '@/stores/toast'
-import { useUpdateCustomer } from '../api'
+import { useCreateCustomer, useUpdateCustomer } from '../api'
 import type { Customer } from '../types'
 
-/** Edits a customer's contact details. Points are changed from the detail panel, not here. */
-export function CustomerEditModal({
-  customer,
-  onClose,
-}: {
-  customer: Customer
+interface CustomerFormModalProps {
+  /** The customer to edit, or null for a new one. */
+  customer: Customer | null
   onClose: () => void
-}) {
+}
+
+/** A customer's contact details. Points are changed from the detail, not here. */
+export function CustomerFormModal({ customer, onClose }: CustomerFormModalProps) {
   const { t } = useTranslation()
+  const create = useCreateCustomer()
   const update = useUpdateCustomer()
   const formId = useId()
 
@@ -41,18 +43,30 @@ export function CustomerEditModal({
   } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
-      firstName: customer.firstName,
-      lastName: customer.lastName,
-      email: customer.email ?? '',
-      phone: customer.phone ?? '',
-      address: customer.address ?? '',
+      firstName: customer?.firstName ?? '',
+      lastName: customer?.lastName ?? '',
+      email: customer?.email ?? '',
+      phone: customer?.phone ?? '',
+      address: customer?.address ?? '',
     },
   })
 
-  const onSubmit = handleSubmit((values) => {
+  const onSubmit = handleSubmit(({ address, ...values }) => {
+    if (!customer) {
+      create.mutate(
+        { ...values, email: values.email || null, phone: values.phone || null },
+        {
+          onSuccess: () => {
+            toast.success(t('customers.created'))
+            onClose()
+          },
+        },
+      )
+      return
+    }
     // Every field is sent: the API leaves out what is null, and clears what is an empty string.
     update.mutate(
-      { id: customer.id, changes: values },
+      { id: customer.id, changes: { ...values, address } },
       {
         onSuccess: () => {
           toast.success(t('customers.saved'))
@@ -60,23 +74,29 @@ export function CustomerEditModal({
         },
         onError: (error) => {
           if (getStatus(error) === 409) setError('email', { message: t('customers.emailTaken') })
-          else toast.error(t('common.error'))
         },
       },
     )
   })
 
+  const sending = create.isPending || update.isPending
+  const problem = create.error ?? update.error
+  // The taken email is said under its field.
+  const failed = problem !== null && !(customer && getStatus(problem) === 409)
+
   return (
     <Modal
       open
       onClose={onClose}
-      title={t('customers.editCustomer')}
+      locked={sending}
+      title={t(customer ? 'customers.editCustomer' : 'customers.addCustomer')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <FormError message={failed ? errorMessage(problem, t('common.error')) : null} />
+          <Button variant="secondary" disabled={sending} onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form={formId} loading={update.isPending}>
+          <Button type="submit" form={formId} loading={sending}>
             {t('common.save')}
           </Button>
         </>
@@ -96,26 +116,30 @@ export function CustomerEditModal({
           {...register('lastName')}
         />
         <Input
-          label={t('customers.email')}
-          type="email"
-          autoComplete="off"
-          error={errors.email?.message}
-          {...register('email')}
-        />
-        <Input
           label={t('customers.phone')}
           type="tel"
           inputMode="numeric"
           autoComplete="off"
+          placeholder="0812345678"
           error={errors.phone?.message}
           {...register('phone')}
         />
         <Input
-          label={t('customers.address')}
+          label={t('customers.email')}
+          type="email"
           autoComplete="off"
-          error={errors.address?.message}
-          {...register('address')}
+          placeholder="name@example.com"
+          error={errors.email?.message}
+          {...register('email')}
         />
+        {customer && (
+          <Input
+            label={t('customers.address')}
+            autoComplete="off"
+            error={errors.address?.message}
+            {...register('address')}
+          />
+        )}
       </form>
     </Modal>
   )

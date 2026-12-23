@@ -3,6 +3,7 @@ import { AxiosError, type AxiosResponse } from 'axios'
 import { authApi } from '@/features/auth/api'
 import i18n from '@/i18n'
 import { renderApp, signIn } from '@/test/render-app'
+import { usersApi } from './api'
 
 // Against the in-memory mock API (src/mocks/mock-data.ts): the signed-in test user is
 // "Somchai" (u1, the only owner); สมหญิง รักงาน is an active cashier; วิชัย ดูยอด is deactivated.
@@ -101,6 +102,18 @@ describe('users page', () => {
     await vi.waitFor(() => expect(rowOf(name).getByText(t('users.active'))).toBeInTheDocument())
   })
 
+  it('says in the question why someone could not be turned off', async () => {
+    renderApp('/users')
+    const name = 'สมหญิง รักงาน'
+    await screen.findByText(name)
+    vi.spyOn(usersApi, 'update').mockRejectedValueOnce(new Error('no answer'))
+    fireEvent.click(rowOf(name).getByRole('button', { name: t('users.deactivateNamed', { name }) }))
+    const question = within(screen.getByRole('dialog', { name: t('users.deactivate') }))
+    fireEvent.click(question.getByRole('button', { name: t('users.deactivate') }))
+    expect(await question.findByRole('alert')).toHaveTextContent(t('common.error'))
+    vi.restoreAllMocks()
+  })
+
   it('sets a new password for a user who forgot theirs', async () => {
     renderApp('/users')
     const name = 'สมหญิง รักงาน'
@@ -132,8 +145,10 @@ describe('changing your own password', () => {
     await authApi.login({ tenantId: 't1', email: 'user@shop.test', password: 'old-password' })
     renderApp('/pos', 'Cashier')
 
-    fireEvent.click(await screen.findByRole('button', { name: t('account.changePassword') }))
-    const dialog = within(screen.getByRole('dialog', { name: t('account.changePassword') }))
+    fireEvent.click(await screen.findByRole('button', { name: t('topbar.userMenu') }))
+    fireEvent.click(screen.getByRole('button', { name: t('account.changePassword') }))
+    // Its code is loaded when it is opened.
+    const dialog = within(await screen.findByRole('dialog', { name: t('account.changePassword') }))
     type(t('account.currentPassword'), 'not-the-password', dialog)
     type(t('account.newPassword'), 'new-password-1', dialog)
     type(t('account.confirmPassword'), 'new-password-2', dialog)
@@ -155,6 +170,7 @@ describe('sign-in protection', () => {
 
   it('tells a locked-out user to wait instead of saying the password is wrong', async () => {
     renderApp('/auth/login', null)
+    await screen.findByRole('form', { name: t('auth.title') })
     const response = { status: 429, data: { title: 'Too many attempts' } } as AxiosResponse
     vi.spyOn(authApi, 'login').mockRejectedValueOnce(
       new AxiosError('Too Many Requests', AxiosError.ERR_BAD_REQUEST, undefined, null, response),

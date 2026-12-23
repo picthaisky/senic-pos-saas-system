@@ -51,8 +51,14 @@ const seedItems: [name: string, category: string, price: number, cost: number, q
   ['ถ่าน AA แพ็ก 4', 'ของใช้', 89, 60, 9],
 ]
 
+// Items and customers have the same ids after every page load, as a server's have. The till keeps
+// a copy of them on the device: with new ids it would offer items that this mock does not know.
+// Real UUIDs, because the backup of unsent sales takes nothing else.
+const fixedId = (kind: 1 | 2, n: number) =>
+  `${String(kind).repeat(8)}-0000-4000-8000-${String(n).padStart(12, '0')}`
+
 const items: InventoryItem[] = seedItems.map(([name, category, price, cost, quantity], index) => ({
-  id: uuid(),
+  id: fixedId(1, index + 1),
   sku: `SKU-${String(index + 1).padStart(3, '0')}`,
   name,
   description: null,
@@ -68,6 +74,7 @@ const items: InventoryItem[] = seedItems.map(([name, category, price, cost, quan
 }))
 
 function makeCustomer(
+  id: string,
   firstName: string,
   lastName: string,
   email: string | null,
@@ -75,7 +82,7 @@ function makeCustomer(
   loyaltyPoints = 0,
 ): Customer {
   return {
-    id: uuid(),
+    id,
     firstName,
     lastName,
     fullName: `${firstName} ${lastName}`.trim(),
@@ -90,9 +97,9 @@ function makeCustomer(
 }
 
 const customers: Customer[] = [
-  makeCustomer('สมชาย', 'ใจดี', 'somchai@example.com', '0812345678', 120),
-  makeCustomer('สมหญิง', 'รักเรียน', null, '0898765432', 45),
-  makeCustomer('วิชัย', 'มั่งมี', 'wichai@example.com', null, 0),
+  makeCustomer(fixedId(2, 1), 'สมชาย', 'ใจดี', 'somchai@example.com', '0812345678', 120),
+  makeCustomer(fixedId(2, 2), 'สมหญิง', 'รักเรียน', null, '0898765432', 45),
+  makeCustomer(fixedId(2, 3), 'วิชัย', 'มั่งมี', 'wichai@example.com', null, 0),
 ]
 
 const loyalty: LoyaltyTransaction[] = [
@@ -718,6 +725,14 @@ export const dataRoutes: MockRoute[] = [
     },
   ],
   [
+    'GET',
+    '/inventory/:id',
+    ({ params }) => {
+      const item = items.find((candidate) => candidate.id === params.id)
+      return item ? { status: 200, data: { ...item } } : notFound
+    },
+  ],
+  [
     'POST',
     '/inventory/:id/image',
     ({ params, body }) => {
@@ -874,7 +889,13 @@ export const dataRoutes: MockRoute[] = [
     '/customers',
     ({ body }) => {
       const input = body as Pick<Customer, 'firstName' | 'lastName' | 'email' | 'phone'>
-      const customer = makeCustomer(input.firstName, input.lastName, input.email, input.phone)
+      const customer = makeCustomer(
+        uuid(),
+        input.firstName,
+        input.lastName,
+        input.email,
+        input.phone,
+      )
       customers.unshift(customer)
       return { status: 201, data: { ...customer } }
     },

@@ -32,7 +32,7 @@ export function Pagination({
         <select
           value={pageSize}
           onChange={(event) => onPageSizeChange(Number(event.target.value))}
-          className="h-8 rounded-lg border border-border bg-surface px-2 text-fg"
+          className="h-9 rounded-lg border border-border-strong bg-surface px-2 text-fg pointer-coarse:h-11"
         >
           {pageSizeOptions.map((size) => (
             <option key={size} value={size}>
@@ -45,8 +45,7 @@ export function Pagination({
       <div className="flex gap-1">
         <Button
           variant="ghost"
-          size="icon"
-          className="size-8"
+          size="icon-sm"
           aria-label={t('pagination.previous')}
           disabled={page === 0}
           onClick={() => onPageChange(page - 1)}
@@ -55,8 +54,7 @@ export function Pagination({
         </Button>
         <Button
           variant="ghost"
-          size="icon"
-          className="size-8"
+          size="icon-sm"
           aria-label={t('pagination.next')}
           disabled={page >= pageCount - 1}
           onClick={() => onPageChange(page + 1)}

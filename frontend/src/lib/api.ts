@@ -40,6 +40,30 @@ export function isNetworkError(error: unknown): boolean {
   return [502, 503, 504].includes(error.response.status)
 }
 
+/**
+ * True when the server looked at a sale and turned it down (not enough stock, an unknown item, a
+ * wrong discount): sending the same sale again changes nothing, a person has to decide.
+ *
+ * Every other failure leaves the sale undecided, and it must be sent again: no answer, a session
+ * that ended (401, 403), too many requests (429), a fault in the server (5xx), and `sale_busy`,
+ * where the server gave up because other tills were selling the same items at that moment.
+ */
+export function isSaleRefusal(error: unknown): boolean {
+  const status = getStatus(error)
+  if (status === undefined || ![400, 404, 409, 422].includes(status)) return false
+  return getProblem(error)?.code !== 'sale_busy'
+}
+
+/**
+ * True when the answer itself says that nothing was saved, although the sale was not judged. The
+ * other undecided failures (no answer, 408, 5xx) can hide a sale the server did record.
+ */
+export function isSaleNotTaken(error: unknown): boolean {
+  const status = getStatus(error)
+  if (status === 401 || status === 403 || status === 429) return true
+  return status === 409 && getProblem(error)?.code === 'sale_busy'
+}
+
 let refreshInFlight: Promise<void> | null = null
 
 const inSupportSession = () => useAuthStore.getState().user?.isSupport === true

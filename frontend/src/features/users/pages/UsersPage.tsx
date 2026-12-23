@@ -8,9 +8,12 @@ import {
   type Column,
   ConfirmDialog,
   DataTable,
-  ErrorState,
   PageHeader,
 } from '@/components/ui'
+import { FormError } from '@/features/reports/shared/FormError'
+import { cannotLoad } from '@/features/reports/shared/load'
+import { LoadProblem } from '@/features/reports/shared/LoadProblem'
+import { Skeleton } from '@/features/reports/shared/Skeleton'
 import { errorMessage } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/stores/toast'
@@ -37,12 +40,19 @@ export function UsersPage() {
           toast.success(t(isActive ? 'users.activated' : 'users.deactivated', { name: user.name }))
           setDeactivating(null)
         },
+        // Turning someone off is asked in a dialog, which then shows the reason itself: a toast
+        // would lie behind it.
         onError: (error) => {
-          toast.error(errorMessage(error, t('common.error')))
-          setDeactivating(null)
+          if (isActive) toast.error(errorMessage(error, t('common.error')))
         },
       },
     )
+  }
+
+  function closeQuestion() {
+    if (update.isPending) return
+    update.reset()
+    setDeactivating(null)
   }
 
   const columns: Column<ManagedUser>[] = [
@@ -50,17 +60,27 @@ export function UsersPage() {
       key: 'name',
       header: t('users.name'),
       cell: (user) => (
-        <span className="flex items-center gap-2">
-          <span className="font-medium">{user.name}</span>
-          {user.id === currentUserId && <Badge tone="primary">{t('users.you')}</Badge>}
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-medium [overflow-wrap:anywhere]">{user.name}</span>
+          {user.id === currentUserId && (
+            <Badge tone="primary" icon={null}>
+              {t('users.you')}
+            </Badge>
+          )}
         </span>
       ),
     },
-    { key: 'email', header: t('users.email'), cell: (user) => user.email },
+    {
+      key: 'email',
+      header: t('users.email'),
+      card: 'subtitle',
+      cell: (user) => <span className="[overflow-wrap:anywhere]">{user.email}</span>,
+    },
     { key: 'role', header: t('users.role'), cell: (user) => t(`roles.${user.role}`) },
     {
       key: 'status',
       header: t('users.status'),
+      card: 'badge',
       cell: (user) =>
         user.isActive ? (
           <Badge tone="success">{t('users.active')}</Badge>
@@ -71,6 +91,7 @@ export function UsersPage() {
     {
       key: 'actions',
       header: t('common.actions'),
+      card: 'actions',
       align: 'right',
       cell: (user) => {
         const isSelf = user.id === currentUserId
@@ -78,20 +99,18 @@ export function UsersPage() {
           <div className="flex justify-end gap-1">
             <Button
               variant="ghost"
-              size="icon"
-              className="size-8"
+              size="icon-sm"
               aria-label={t('users.editNamed', { name: user.name })}
               title={t('users.editUser')}
               onClick={() => setEditing(user)}
             >
               <Pencil className="size-4" />
             </Button>
-            {/* Your own password is changed from the top bar, where the current one is asked for. */}
+            {/* Your own password is changed from the user menu, where the current one is asked for. */}
             {!isSelf && (
               <Button
                 variant="ghost"
-                size="icon"
-                className="size-8"
+                size="icon-sm"
                 aria-label={t('users.resetPasswordNamed', { name: user.name })}
                 title={t('users.resetPassword')}
                 onClick={() => setResetting(user)}
@@ -102,9 +121,8 @@ export function UsersPage() {
             {!isSelf &&
               (user.isActive ? (
                 <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 text-danger"
+                  variant="danger-ghost"
+                  size="icon-sm"
                   aria-label={t('users.deactivateNamed', { name: user.name })}
                   title={t('users.deactivate')}
                   onClick={() => setDeactivating(user)}
@@ -114,8 +132,7 @@ export function UsersPage() {
               ) : (
                 <Button
                   variant="ghost"
-                  size="icon"
-                  className="size-8"
+                  size="icon-sm"
                   aria-label={t('users.activateNamed', { name: user.name })}
                   title={t('users.activate')}
                   onClick={() => setActive(user, true)}
@@ -142,24 +159,18 @@ export function UsersPage() {
       />
 
       <Card title={t('users.list')}>
-        {users.isError ? (
-          <ErrorState
-            message={t('common.loadFailed')}
-            action={
-              <Button variant="secondary" onClick={() => void users.refetch()}>
-                {t('common.retry')}
-              </Button>
-            }
-          />
-        ) : (
+        {users.data ? (
           <DataTable
             caption={t('users.list')}
             columns={columns}
-            rows={users.data ?? []}
+            rows={users.data}
             rowKey={(user) => user.id}
-            loading={users.isPending}
-            empty={t('common.noData')}
+            cards
           />
+        ) : cannotLoad(users) ? (
+          <LoadProblem query={users} />
+        ) : (
+          <Skeleton className="min-h-60" />
         )}
       </Card>
 
@@ -187,9 +198,14 @@ export function UsersPage() {
         danger
         loading={update.isPending}
         onConfirm={() => deactivating && setActive(deactivating, false)}
-        onCancel={() => setDeactivating(null)}
+        onCancel={closeQuestion}
       >
-        {t('users.deactivateConfirm', { name: deactivating?.name })}
+        <div className="flex flex-col gap-3">
+          <p>{t('users.deactivateConfirm', { name: deactivating?.name })}</p>
+          <FormError
+            message={update.isError ? errorMessage(update.error, t('common.error')) : null}
+          />
+        </div>
       </ConfirmDialog>
     </>
   )

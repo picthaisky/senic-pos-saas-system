@@ -159,7 +159,7 @@ Admin หรือ Owner สั่งยกเลิก → สถานะ `Can
 | --- | --- |
 | Backend | .NET 10, ASP.NET Core, EF Core 10.0.15 + Npgsql 10.0.4, JwtBearer, Swashbuckle, Serilog, QuestPDF (ใบเสร็จไทย), ClosedXML (xlsx), SignalR, WebPush |
 | Auth | JWT HS256 อายุ 15 นาที · refresh token ใช้ครั้งเดียว เก็บเป็น hash ใน cookie `senic_refresh` (HttpOnly, 7 วัน) · ล็อกหลังผิด 5 ครั้ง 15 นาที · จำกัด 60 คำขอ/นาที/IP |
-| Frontend | React 19, TypeScript 5.9, Vite 7, Tailwind CSS 4, React Router 7, TanStack Query 5, Zustand 5, React Hook Form + Zod, i18next (th/en), Recharts, lucide-react, axios |
+| Frontend | React 19, TypeScript 5.9, Vite 7, Tailwind CSS 4, React Router 7, TanStack Query 5, Zustand 5, React Hook Form + Zod, i18next (th/en), lucide-react, axios |
 | Offline / PWA | vite-plugin-pwa (Workbox, แจ้งอัปเดต, cache รูปสินค้า), IndexedDB ผ่าน `idb` |
 | ฐานข้อมูล | PostgreSQL 16 |
 | ทดสอบ | xUnit, FluentAssertions, Moq, Testcontainers.PostgreSql · Vitest, Testing Library, fake-indexeddb · Playwright |

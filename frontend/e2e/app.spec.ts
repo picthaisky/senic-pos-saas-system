@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
+import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
 // The main journeys of the app in a real browser, against a real backend and database.
@@ -24,7 +24,7 @@ async function signIn(page: Page) {
   await page.getByLabel('อีเมล').fill(account.email)
   await page.getByLabel('รหัสผ่าน', { exact: true }).fill(account.password)
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click()
-  await expect(page.getByRole('heading', { name: 'ภาพรวม' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'แดชบอร์ด', level: 1 })).toBeVisible()
 }
 
 /** Adds an item through the Inventory screen and returns its unique name. */
@@ -49,10 +49,74 @@ async function addItem(
   return { name, barcode: `99${id}` }
 }
 
+/** The one box of the till, for barcodes, names and SKUs. */
+const tillBox = (page: Page) => page.getByRole('textbox', { name: 'สแกนบาร์โค้ดหรือค้นหาสินค้า' })
+
 async function scan(page: Page, barcode: string) {
-  const input = page.getByRole('textbox', { name: 'สแกนบาร์โค้ด' })
-  await input.fill(barcode)
-  await input.press('Enter')
+  await tillBox(page).fill(barcode)
+  await tillBox(page).press('Enter')
+}
+
+// Kept open: closing one also ends the "offline" of the page.
+const scanners = new WeakMap<Page, CDPSession>()
+
+/**
+ * As a scanner does it: a key every 5 ms and Enter, wherever the focus is. The keys carry their
+ * own times, as those of a device do. `keyboard.type` waits for the page after every key, and on
+ * a busy machine that makes the pauses longer than any scanner's.
+ */
+async function scanAnywhere(page: Page, barcode: string) {
+  const scanner = scanners.get(page) ?? (await page.context().newCDPSession(page))
+  scanners.set(page, scanner)
+  let timestamp = Date.now() / 1000
+  const press = (key: string, keyCode: number, text: string) => {
+    timestamp += 0.005
+    const event = { key, text, windowsVirtualKeyCode: keyCode, timestamp }
+    return [
+      scanner.send('Input.dispatchKeyEvent', { type: 'keyDown', ...event }),
+      scanner.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event, text: undefined }),
+    ]
+  }
+  await Promise.all([
+    ...[...barcode].flatMap((digit) => press(digit, digit.charCodeAt(0), digit)),
+    ...press('Enter', 13, '\r'),
+  ])
+}
+
+/** Takes the payment of the cart and records the sale. */
+async function pay(page: Page) {
+  const cart = page.getByRole('region', { name: 'ตะกร้า' })
+  await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+  const step = page.getByRole('dialog', { name: 'รับชำระเงิน' })
+  await expect(step).toBeVisible()
+  await waitOutStrayTaps(page)
+  await step.getByRole('button', { name: /^บันทึกการขาย/ }).click()
+}
+
+/** A step of the payment takes no tap on its buttons at first: it may belong to the step before. */
+const waitOutStrayTaps = (page: Page) => page.waitForTimeout(500)
+
+/** Closes the result of a sale, which `dialog` shows. */
+async function startNextSale(dialog: Locator) {
+  const button = dialog.getByRole('button', { name: 'ขายรายการใหม่' })
+  await expect(button).toBeVisible()
+  await waitOutStrayTaps(dialog.page())
+  await button.click()
+}
+
+/** Language, theme, password and signing out are in the menu of the user. */
+async function openUserMenu(page: Page) {
+  await page.getByRole('button', { name: /^(เมนูผู้ใช้งาน|User menu)$/ }).click()
+}
+
+async function addCustomer(page: Page, firstName: string) {
+  await page.getByRole('link', { name: 'ลูกค้า', exact: true }).click()
+  await page.getByRole('button', { name: 'เพิ่มลูกค้า' }).click()
+  const dialog = page.getByRole('dialog', { name: 'เพิ่มลูกค้า' })
+  await dialog.getByLabel('ชื่อ', { exact: true }).fill(firstName)
+  await dialog.getByLabel('นามสกุล').fill('ทดสอบ')
+  await dialog.getByRole('button', { name: 'บันทึก' }).click()
+  await expect(page.getByText('เพิ่มลูกค้าแล้ว')).toBeVisible()
 }
 
 test.beforeAll(() => {
@@ -86,8 +150,9 @@ test('stays signed in after a reload and signs out', async ({ page }) => {
   await shot(page, '02-dashboard')
 
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'ภาพรวม' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'แดชบอร์ด', level: 1 })).toBeVisible()
 
+  await openUserMenu(page)
   await page.getByRole('button', { name: 'ออกจากระบบ' }).click()
   await expect(page.getByRole('button', { name: 'เข้าสู่ระบบ' })).toBeVisible()
   await page.reload()
@@ -141,13 +206,14 @@ test('adds an item, sells it at the till and sees the stock go down', async ({ p
   await expect(cart.getByText(item.name)).toBeVisible()
   await cart.getByRole('button', { name: `เพิ่มจำนวน ${item.name}` }).click()
   // 2 x 50 less a discount of 7 on the line = 93.00 to pay, with 93 x 7/107 = 6.08 of tax in it.
+  await cart.getByRole('button', { name: `ใส่ส่วนลดให้ ${item.name}` }).click()
   await cart.getByLabel(`ส่วนลดของ ${item.name} (บาท)`).fill('7')
   await expect(cart.getByText('฿93.00').first()).toBeVisible()
   await expect(cart.getByText('รวมภาษีมูลค่าเพิ่ม 7% แล้ว')).toBeVisible()
   await expect(cart.getByText('฿6.08')).toBeVisible()
   await shot(page, '04-pos')
 
-  await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+  await pay(page)
   const receipt = page.getByRole('dialog', { name: 'บันทึกการขายแล้ว' })
   await expect(receipt.getByText(/^ORD-\d{8}-[0-9A-F]{8}$/)).toBeVisible()
   await expect(receipt.getByText('฿93.00')).toBeVisible()
@@ -174,7 +240,7 @@ test('adds an item, sells it at the till and sees the stock go down', async ({ p
   await page.emulateMedia({ media: 'screen' })
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
   await expect(paper).toHaveCount(0)
-  await receipt.getByRole('button', { name: 'ขายรายการใหม่' }).click()
+  await startNextSale(receipt)
 
   await page.getByRole('link', { name: 'สินค้าคงคลัง' }).click()
   await expect(page.getByRole('heading', { name: 'สินค้าคงคลัง' })).toBeVisible()
@@ -203,11 +269,11 @@ test('keeps selling while offline and sends the sale when the connection returns
   await scan(page, item.barcode)
   const cart = page.getByRole('region', { name: 'ตะกร้า' })
   await expect(cart.getByText(item.name)).toBeVisible()
-  await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+  await pay(page)
   const saved = page.getByRole('dialog', { name: 'บันทึกการขายไว้ในเครื่องแล้ว' })
   await expect(saved).toBeVisible()
   await shot(page, '06-offline-sale')
-  await saved.getByRole('button', { name: 'ขายรายการใหม่' }).click()
+  await startNextSale(saved)
   const queueButton = page.getByRole('button', { name: 'รายการขายที่รอส่ง 1 รายการ' })
   await expect(queueButton).toBeVisible()
 
@@ -256,6 +322,7 @@ test('keeps selling while offline and sends the sale when the connection returns
   await page.keyboard.press('Escape')
 
   // ... signing out asks first ...
+  await openUserMenu(page)
   await page.getByRole('button', { name: 'ออกจากระบบ' }).click()
   const warning = page.getByRole('dialog', { name: 'ยังมีรายการขายที่ไม่ได้ส่ง' })
   await expect(warning.getByText(/1 รายการที่ยังไม่ถึงเซิร์ฟเวอร์/)).toBeVisible()
@@ -287,10 +354,10 @@ test('finds a sale in the sales history, cancels it and gets the stock back', as
   await scan(page, item.barcode)
   const cart = page.getByRole('region', { name: 'ตะกร้า' })
   await expect(cart.getByText(item.name)).toBeVisible()
-  await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+  await pay(page)
   const receipt = page.getByRole('dialog', { name: 'บันทึกการขายแล้ว' })
   const number = (await receipt.getByText(/^ORD-/).textContent())!
-  await receipt.getByRole('button', { name: 'ขายรายการใหม่' }).click()
+  await startNextSale(receipt)
 
   await page.getByRole('link', { name: 'ประวัติการขาย' }).click()
   const row = page.getByRole('row', { name: new RegExp(number) })
@@ -325,11 +392,7 @@ test('adds a customer, corrects their details, and opens the subscription page',
 }) => {
   await signIn(page)
   const id = `${Date.now()}`.slice(-8)
-  await page.getByRole('link', { name: 'ลูกค้า', exact: true }).click()
-  await page.getByLabel('ชื่อ', { exact: true }).fill(`ลูกค้า${id}`)
-  await page.getByLabel('นามสกุล').fill('ทดสอบ')
-  await page.getByRole('button', { name: 'เพิ่มลูกค้า' }).click()
-  await expect(page.getByText('เพิ่มลูกค้าแล้ว')).toBeVisible()
+  await addCustomer(page, `ลูกค้า${id}`)
 
   await page.getByRole('button', { name: `แก้ไข ลูกค้า${id} ทดสอบ` }).click()
   const dialog = page.getByRole('dialog', { name: 'แก้ไขลูกค้า' })
@@ -358,11 +421,7 @@ test('uses the points of a customer as a discount at the till', async ({ page })
   await signIn(page)
   const id = `${Date.now()}`.slice(-8)
   const customer = `แต้ม${id} ทดสอบ`
-  await page.getByRole('link', { name: 'ลูกค้า', exact: true }).click()
-  await page.getByLabel('ชื่อ', { exact: true }).fill(`แต้ม${id}`)
-  await page.getByLabel('นามสกุล').fill('ทดสอบ')
-  await page.getByRole('button', { name: 'เพิ่มลูกค้า' }).click()
-  await expect(page.getByText('เพิ่มลูกค้าแล้ว')).toBeVisible()
+  await addCustomer(page, `แต้ม${id}`)
   await page.getByRole('button', { name: `ดูรายละเอียด ${customer}` }).click()
   await page.getByRole('button', { name: 'เพิ่มแต้ม' }).click()
   const give = page.getByRole('dialog', { name: 'เพิ่มแต้ม' })
@@ -375,10 +434,14 @@ test('uses the points of a customer as a discount at the till', async ({ page })
   await scan(page, item.barcode)
   const cart = page.getByRole('region', { name: 'ตะกร้า' })
   await expect(cart.getByText(item.name)).toBeVisible()
-  await cart.getByLabel('ลูกค้า').selectOption({ label: customer })
+  await cart.getByRole('button', { name: 'เลือกลูกค้า' }).click()
+  const picker = page.getByRole('dialog', { name: 'เลือกลูกค้า' })
+  await picker.getByLabel('ค้นหาชื่อหรือเบอร์โทร').fill(customer)
+  await picker.getByRole('button', { name: new RegExp(customer) }).click()
 
   // The shop gives half a baht per point: 20 points take 10 off, 40.00 is paid, and the tax
   // inside it is 40 x 7/107 = 2.62.
+  await cart.getByRole('button', { name: 'ใช้แต้ม' }).click()
   await cart.getByLabel('ใช้แต้มเป็นส่วนลด').fill('20')
   await expect(cart.getByText('ส่วนลดจากแต้ม (20 แต้ม)')).toBeVisible()
   await expect(cart.getByText('-฿10.00')).toBeVisible()
@@ -386,11 +449,11 @@ test('uses the points of a customer as a discount at the till', async ({ page })
   await expect(cart.getByText('฿2.62')).toBeVisible()
   await shot(page, '15b-pos-points')
 
-  await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+  await pay(page)
   const receipt = page.getByRole('dialog', { name: 'บันทึกการขายแล้ว' })
   await expect(receipt.getByText('฿40.00')).toBeVisible()
   await expect(receipt.getByText('-฿10.00')).toBeVisible()
-  await receipt.getByRole('button', { name: 'ขายรายการใหม่' }).click()
+  await startNextSale(receipt)
 
   // 40 - 20 used + 1 earned on the 40 baht paid.
   await page.getByRole('link', { name: 'ลูกค้า', exact: true }).click()
@@ -551,9 +614,8 @@ test('gives an item a picture, which the till then shows', async ({ page }) => {
 
   // The till shows the same picture on the item's card.
   await page.getByRole('link', { name: 'ขายหน้าร้าน' }).click()
-  const search = page.getByLabel('ค้นหาสินค้า')
+  const search = tillBox(page)
   await search.fill(item.name)
-  await search.press('Enter')
   const card = page.getByRole('button', { name: new RegExp(item.name) }).first()
   await expect(card.locator('img')).toHaveAttribute('src', /\.jpg$/)
   await shot(page, '19b-pos-picture')
@@ -562,13 +624,11 @@ test('gives an item a picture, which the till then shows', async ({ page }) => {
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.reload()
   await search.fill(item.name)
-  await search.press('Enter')
   await expect(card.locator('img')).toHaveAttribute('src', /.jpg$/)
   await page.context().setOffline(true)
   try {
     await page.reload()
-    await page.getByLabel('ค้นหาสินค้า').fill(item.name)
-    await page.getByLabel('ค้นหาสินค้า').press('Enter')
+    await search.fill(item.name)
     const offlineCard = page.getByRole('button', { name: new RegExp(item.name) }).first()
     const shown = await offlineCard.locator('img').evaluate(async (img: HTMLImageElement) => {
       await img.decode()
@@ -599,9 +659,9 @@ test('sells where the browser withholds crypto.randomUUID, as on a plain http ad
   for (let sale = 0; sale < 2; sale++) {
     await scan(page, item.barcode)
     await expect(cart.getByText(item.name)).toBeVisible()
-    await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+    await pay(page)
     await expect(receipt.getByText(/^ORD-/)).toBeVisible()
-    await receipt.getByRole('button', { name: 'ขายรายการใหม่' }).click()
+    await startNextSale(receipt)
   }
   await expect(page.getByText(/หน้านี้เปิดไม่ได้|Unexpected Application Error/)).toHaveCount(0)
 })
@@ -624,7 +684,7 @@ test('updates another open window when a sale happens', async ({ page, context }
   await scan(page, item.barcode)
   const cart = page.getByRole('region', { name: 'ตะกร้า' })
   await cart.getByRole('button', { name: `เพิ่มจำนวน ${item.name}` }).click()
-  await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+  await pay(page)
   await expect(page.getByRole('dialog', { name: 'บันทึกการขายแล้ว' })).toBeVisible()
 
   // Without reloading, the other window shows the alert and the new count.
@@ -673,6 +733,7 @@ test('adds a cashier who signs in, changes their password, and is later deactiva
   await expect(till.getByRole('heading', { name: 'ขายหน้าร้าน', level: 1 })).toBeVisible()
   await expect(till.getByRole('link', { name: 'ผู้ใช้งาน' })).toHaveCount(0)
 
+  await openUserMenu(till)
   await till.getByRole('button', { name: 'เปลี่ยนรหัสผ่าน' }).click()
   const change = till.getByRole('dialog', { name: 'เปลี่ยนรหัสผ่าน' })
   await change.getByLabel('รหัสผ่านปัจจุบัน').fill('not-the-password')
@@ -687,6 +748,7 @@ test('adds a cashier who signs in, changes their password, and is later deactiva
   // Still signed in on this device after the change, and the new password works.
   await till.reload()
   await expect(till.getByRole('heading', { name: 'ขายหน้าร้าน', level: 1 })).toBeVisible()
+  await openUserMenu(till)
   await till.getByRole('button', { name: 'ออกจากระบบ' }).click()
   // Wait for the sign-out to finish; navigating away earlier would cancel it.
   await expect(till.getByRole('form', { name: 'เข้าสู่ระบบ' })).toBeVisible()
@@ -730,24 +792,90 @@ test('shows a stock correction in the change history', async ({ page }) => {
   await shot(page, '11-audit')
 })
 
+test('puts every scan in the cart, wherever the focus is, and never records a sale by one', async ({
+  page,
+}) => {
+  await signIn(page)
+  const first = await addItem(page, { price: '10', quantity: '50' })
+  const second = await addItem(page, { price: '20', quantity: '50' })
+  await page.getByRole('link', { name: 'ขายหน้าร้าน' }).click()
+  const cart = page.getByRole('region', { name: 'ตะกร้า' })
+  // The unit prices beside the names; the amount tells how many pieces.
+  const total = (amount: string) =>
+    expect(cart.locator('dl').last().getByText(amount, { exact: true })).toBeVisible()
+
+  // After a card was tapped: the scan must not press it again.
+  await tillBox(page).fill(first.name)
+  await page
+    .getByRole('button', { name: new RegExp(first.name) })
+    .first()
+    .click()
+  await total('฿10.00')
+  await scanAnywhere(page, second.barcode)
+  await total('฿30.00')
+
+  // After "+": it must not add one more of the other item.
+  await cart.getByRole('button', { name: `เพิ่มจำนวน ${first.name}` }).click()
+  await scanAnywhere(page, second.barcode)
+  await total('฿60.00')
+
+  // In the discount field: it must not become the discount.
+  await cart.getByRole('button', { name: `ใส่ส่วนลดให้ ${first.name}` }).click()
+  const discount = cart.getByLabel(`ส่วนลดของ ${first.name} (บาท)`)
+  await discount.fill('5')
+  await scanAnywhere(page, second.barcode)
+  await total('฿75.00')
+
+  // On the button that takes the payment: it must not press it.
+  await cart.getByRole('button', { name: 'ชำระเงิน' }).focus()
+  await scanAnywhere(page, second.barcode)
+  await total('฿95.00')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // An unknown code: a notice that stays, and the next scan works.
+  await scanAnywhere(page, '0000000000000')
+  await expect(page.getByText(/ไม่พบบาร์โค้ด 0000000000000/)).toBeVisible()
+  await scanAnywhere(page, second.barcode)
+  await total('฿115.00')
+
+  // In the payment step, on the list of methods: refused, and the method stays.
+  await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+  const step = page.getByRole('dialog', { name: 'รับชำระเงิน' })
+  await step.getByText('โอนเงิน', { exact: true }).click()
+  await scanAnywhere(page, second.barcode)
+  await expect(step).toBeVisible()
+  await expect(step.getByRole('radio', { name: 'โอนเงิน' })).toBeChecked()
+  await expect(step.getByText('฿115.00').first()).toBeVisible()
+
+  // In the result: it starts the next bill, and only that.
+  await waitOutStrayTaps(page)
+  await step.getByRole('button', { name: /^บันทึกการขาย/ }).click()
+  await expect(page.getByRole('dialog', { name: 'บันทึกการขายแล้ว' })).toBeVisible()
+  await scanAnywhere(page, first.barcode)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await total('฿10.00')
+})
+
 test('works in English, in dark mode and on a phone-sized screen', async ({ page }) => {
   await signIn(page)
+  await openUserMenu(page)
   await page.getByRole('button', { name: 'Switch to English' }).click()
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   await page.getByRole('button', { name: 'Switch to dark mode' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.keyboard.press('Escape')
   await shot(page, '08-dashboard-dark-en')
 
   await page.setViewportSize({ width: 390, height: 844 })
-  // On a phone the menu is a drawer.
+  // On a phone the pages used most are in a bar at the bottom, the others in the menu.
   await page.getByRole('button', { name: 'Open menu' }).click()
   await page.getByRole('link', { name: 'Customers' }).click()
   await expect(page.getByRole('heading', { name: 'Customers', level: 1 })).toBeVisible()
   await shot(page, '09-customers-mobile-dark')
 
   // Leave the shared account as the other tests expect it.
-  await page.getByRole('button', { name: 'Open menu' }).click()
   await page.getByRole('link', { name: 'Dashboard' }).click()
+  await openUserMenu(page)
   await page.getByRole('button', { name: 'เปลี่ยนเป็นภาษาไทย' }).click()
   await page.getByRole('button', { name: 'เปลี่ยนเป็นโหมดสว่าง' }).click()
 })

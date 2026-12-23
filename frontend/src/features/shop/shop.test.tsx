@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { mockLoginCode, mockShopSettings } from '@/mocks/mock-data'
 import { useNetworkStore } from '@/stores/network'
 import { renderApp } from '@/test/render-app'
+import { cart as tillCart, chooseCustomer, pay, scan } from '@/test/till'
 import { DEFAULT_SHOP_SETTINGS } from './api'
 
 // Against the in-memory mock API, which prices bills with the same module as the till and
@@ -101,11 +102,9 @@ describe('the till, with discounts, VAT in the prices and points', () => {
       bahtPerPoint: 25,
     }
     renderApp('/pos', 'Cashier')
-    const barcode = await screen.findByLabelText(t('pos.scanBarcode'), { selector: 'input' })
-    fireEvent.change(barcode, { target: { value: '8850000000001' } })
-    fireEvent.submit(barcode.closest('form')!)
+    await scan('8850000000001')
 
-    const cart = within(screen.getByRole('region', { name: t('pos.cart') }))
+    const cart = tillCart()
     await cart.findByText('น้ำดื่ม 600 มล.')
     const more = cart.getByRole('button', {
       name: t('pos.increaseNamed', { name: 'น้ำดื่ม 600 มล.' }),
@@ -113,16 +112,23 @@ describe('the till, with discounts, VAT in the prices and points', () => {
     for (let n = 0; n < 5; n++) fireEvent.click(more)
 
     // 6 × 10 = 60, less 5 on the line = 55, less 10% of the bill = 49.50.
+    fireEvent.click(
+      cart.getByRole('button', { name: t('pos.bill.addLineDiscount', { name: 'น้ำดื่ม 600 มล.' }) }),
+    )
     fireEvent.change(cart.getByLabelText(t('pos.lineDiscountNamed', { name: 'น้ำดื่ม 600 มล.' })), {
       target: { value: '5' },
     })
+    fireEvent.click(cart.getByRole('button', { name: t('pos.bill.addBillDiscount') }))
     fireEvent.change(cart.getByLabelText(t('pos.billDiscountKind')), {
       target: { value: 'percent' },
     })
     fireEvent.change(cart.getByLabelText(t('pos.billDiscount')), { target: { value: '10' } })
 
-    expect(await cart.findByText('฿49.50')).toBeInTheDocument()
-    expect(cart.getByText('-฿10.50')).toBeInTheDocument()
+    const totalRow = () => cart.getByText(t('receipt.total')).closest('div')
+    expect(totalRow()).toHaveTextContent('฿49.50')
+    // What the line takes off is on the line; the discount of the bill has a row of its own.
+    expect(cart.getByText(t('receipt.itemsTotal')).closest('div')).toHaveTextContent('฿55.00')
+    expect(cart.getByText('-฿5.50')).toBeInTheDocument()
     // The tax is inside the price: 49.50 × 7/107 = 3.238.
     const taxRow = cart.getByText(t('pos.taxIncluded', { rate: 7 })).closest('div')!
     expect(taxRow).toHaveTextContent('฿3.24')
@@ -130,11 +136,10 @@ describe('the till, with discounts, VAT in the prices and points', () => {
     // Points are for a known customer only.
     expect(cart.queryByText(t('pos.pointsToEarn'))).not.toBeInTheDocument()
     const somchai = (await customersApi.list()).find((c) => c.firstName === 'สมชาย')!
-    await cart.findByRole('option', { name: somchai.fullName })
-    fireEvent.change(cart.getByLabelText(t('pos.customer')), { target: { value: somchai.id } })
+    await chooseCustomer(somchai.fullName)
     expect(cart.getByText(t('pos.pointsToEarn')).closest('div')).toHaveTextContent('+1')
 
-    fireEvent.click(cart.getByRole('button', { name: t('pos.checkout') }))
+    await pay()
 
     // The saved bill says the same.
     const receipt = within(await screen.findByRole('dialog', { name: t('pos.orderCreated') }))
@@ -148,15 +153,13 @@ describe('the till, with discounts, VAT in the prices and points', () => {
 
   it('shows no tax at all in a shop without VAT', async () => {
     renderApp('/pos', 'Cashier')
-    const barcode = await screen.findByLabelText(t('pos.scanBarcode'), { selector: 'input' })
-    fireEvent.change(barcode, { target: { value: '8850000000001' } })
-    fireEvent.submit(barcode.closest('form')!)
+    await scan('8850000000001')
 
-    const cart = within(screen.getByRole('region', { name: t('pos.cart') }))
+    const cart = tillCart()
     await cart.findByText('น้ำดื่ม 600 มล.')
 
     expect(cart.queryByText(/7%/)).not.toBeInTheDocument()
-    fireEvent.click(cart.getByRole('button', { name: t('pos.checkout') }))
+    await pay()
     const receipt = within(await screen.findByRole('dialog', { name: t('pos.orderCreated') }))
     expect(receipt.getByText('฿10.00')).toBeInTheDocument()
     expect(receipt.queryByText(/7%/)).not.toBeInTheDocument()
@@ -206,20 +209,18 @@ describe('the till, with discounts, VAT in the prices and points', () => {
       pointValueBaht: 0.5,
     }
     renderApp('/pos', 'Cashier')
-    const barcode = await screen.findByLabelText(t('pos.scanBarcode'), { selector: 'input' })
-    fireEvent.change(barcode, { target: { value: '8850000000001' } })
-    fireEvent.submit(barcode.closest('form')!)
-    const cart = within(screen.getByRole('region', { name: t('pos.cart') }))
+    await scan('8850000000001')
+    const cart = tillCart()
     await cart.findByText('น้ำดื่ม 600 มล.')
 
     // A walk-in customer has no points to use.
     expect(cart.queryByLabelText(t('pos.usePoints'))).not.toBeInTheDocument()
     const somchai = (await customersApi.list()).find((c) => c.firstName === 'สมชาย')!
-    await cart.findByRole('option', { name: somchai.fullName })
-    fireEvent.change(cart.getByLabelText(t('pos.customer')), { target: { value: somchai.id } })
+    await chooseCustomer(somchai.fullName)
 
     // ฿10 at ฿0.50 a point: 19 points leave ฿0.50 to pay; 20 would leave nothing.
-    const points = await cart.findByLabelText(t('pos.usePoints'))
+    fireEvent.click(await cart.findByRole('button', { name: t('pos.bill.usePoints') }))
+    const points = cart.getByLabelText(t('pos.usePoints'))
     fireEvent.change(points, { target: { value: '500' } })
     expect(points).toHaveValue(19)
     fireEvent.change(points, { target: { value: '8' } })
@@ -232,7 +233,7 @@ describe('the till, with discounts, VAT in the prices and points', () => {
     )
     expect(cart.getByText(t('pos.pointsToEarn')).closest('div')).toHaveTextContent('+1')
 
-    fireEvent.click(cart.getByRole('button', { name: t('pos.checkout') }))
+    await pay()
     const receipt = within(await screen.findByRole('dialog', { name: t('pos.orderCreated') }))
     expect(receipt.getByText('฿6.00')).toBeInTheDocument()
     expect(receipt.getByText('-฿4.00')).toBeInTheDocument()
@@ -249,17 +250,16 @@ describe('the till, with discounts, VAT in the prices and points', () => {
   it('does not take points while the till is offline', async () => {
     mockShopSettings.current = { ...DEFAULT_SHOP_SETTINGS, pointValueBaht: 1 }
     renderApp('/pos', 'Cashier')
-    const barcode = await screen.findByLabelText(t('pos.scanBarcode'), { selector: 'input' })
-    fireEvent.change(barcode, { target: { value: '8850000000001' } })
-    fireEvent.submit(barcode.closest('form')!)
-    const cart = within(screen.getByRole('region', { name: t('pos.cart') }))
+    await scan('8850000000001')
+    const cart = tillCart()
     await cart.findByText('น้ำดื่ม 600 มล.')
     const somchai = (await customersApi.list()).find((c) => c.firstName === 'สมชาย')!
-    await cart.findByRole('option', { name: somchai.fullName })
-    fireEvent.change(cart.getByLabelText(t('pos.customer')), { target: { value: somchai.id } })
-    const points = await cart.findByLabelText(t('pos.usePoints'))
+    await chooseCustomer(somchai.fullName)
+    fireEvent.click(await cart.findByRole('button', { name: t('pos.bill.usePoints') }))
+    const points = cart.getByLabelText(t('pos.usePoints'))
     fireEvent.change(points, { target: { value: '5' } })
-    expect(cart.getByText('฿5.00')).toBeInTheDocument()
+    const totalRow = () => cart.getByText(t('receipt.total')).closest('div')
+    expect(totalRow()).toHaveTextContent('฿5.00')
 
     act(() => useNetworkStore.setState({ online: false }))
     try {
@@ -267,6 +267,7 @@ describe('the till, with discounts, VAT in the prices and points', () => {
       expect(cart.getByText(t('pos.usePointsOffline'))).toBeInTheDocument()
       // The bill is back at its full price: the points are not counted.
       expect(cart.queryByText(t('pos.pointsDiscount', { points: '5' }))).not.toBeInTheDocument()
+      expect(totalRow()).toHaveTextContent('฿10.00')
     } finally {
       act(() => useNetworkStore.setState({ online: true }))
     }

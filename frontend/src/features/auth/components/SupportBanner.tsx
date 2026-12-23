@@ -25,8 +25,8 @@ export function SupportBanner() {
 
   if (!support) return null
   return (
-    <p role="status" className="flex items-start gap-2 bg-warning/15 px-4 py-2 text-sm sm:px-6">
-      <Eye className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+    <p role="status" className="flex items-start gap-2 bg-warning-soft px-4 py-2 text-sm sm:px-6">
+      <Eye className="mt-0.5 size-4.5 shrink-0 text-warning" aria-hidden="true" />
       <span>
         {t('support.banner', { email: user.email })}
         {expiresAt !== null &&

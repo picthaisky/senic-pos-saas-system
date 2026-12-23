@@ -7,15 +7,18 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "check:bundle": "node scripts/check-bundle.mjs",
-    "lint": "oxlint",
+    "check:contrast": "node scripts/token-contrast.mjs",
+    "lint": "oxlint && npm run check:contrast",
     "preview": "vite preview",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:mock": "playwright test -c playwright.mock.config.ts"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-thai-looped": "^5.3.1",
     "@hookform/resolvers": "^7.0.9",
     "@microsoft/signalr": "^10.0.11",
     "@tanstack/react-query": "^5.108.4",
@@ -28,7 +31,6 @@
     "react-hook-form": "^7.92.0",
     "react-i18next": "^17.1.13",
     "react-router": "^7.18.7",
-    "recharts": "^3.11.1",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },

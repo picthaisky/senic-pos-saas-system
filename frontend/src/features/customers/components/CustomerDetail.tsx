@@ -1,7 +1,12 @@
 import { Gift, Plus, Star } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Input, Modal, Spinner } from '@/components/ui'
+import { Button, Card, Input, Modal } from '@/components/ui'
+import { leaveOnWheel } from '@/features/pos/components/number-field'
+import { FormError } from '@/features/reports/shared/FormError'
+import { cannotLoad } from '@/features/reports/shared/load'
+import { LoadProblem } from '@/features/reports/shared/LoadProblem'
+import { Skeleton } from '@/features/reports/shared/Skeleton'
 import { errorMessage, getStatus } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDateTime, formatNumber } from '@/lib/format'
@@ -26,7 +31,17 @@ const FROM_BILL = {
   Returned: 'customers.returnedOnCancel',
 } as const satisfies Record<LoyaltyTransaction['type'], string>
 
+/** The panel beside the list, on a screen wide enough for both. */
 export function CustomerDetail({ customer }: { customer: Customer }) {
+  return (
+    <Card title={customer.fullName} className="min-w-0">
+      <CustomerProfile customer={customer} />
+    </Card>
+  )
+}
+
+/** Contact details, points and their history: in the panel, or in a dialog on a small screen. */
+export function CustomerProfile({ customer }: { customer: Customer }) {
   const { t } = useTranslation()
   const [shown, setShown] = useState(LOYALTY_PAGE)
   const history = useLoyaltyHistory(customer.id, shown)
@@ -35,17 +50,17 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
   const [action, setAction] = useState<PointsAction | null>(null)
 
   return (
-    <Card title={customer.fullName}>
+    <>
       <div className="flex flex-col gap-4">
         {(customer.email || customer.phone || customer.address) && (
-          <div className="text-sm text-muted">
+          <div className="text-sm text-muted [overflow-wrap:anywhere]">
             {customer.email && <p>{customer.email}</p>}
             {customer.phone && <p>{customer.phone}</p>}
             {customer.address && <p>{customer.address}</p>}
           </div>
         )}
 
-        <div className="rounded-lg bg-primary/10 p-4 text-center">
+        <div className="rounded-lg bg-primary-soft p-4 text-center">
           <Star className="mx-auto size-8 text-primary" aria-hidden="true" />
           <p className="mt-1 text-sm text-muted">{t('customers.points')}</p>
           <p className="text-4xl font-semibold tabular-nums">
@@ -53,13 +68,15 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <Button onClick={() => setAction('earn')}>
+        {/* Side by side where the words fit on one line; the card is narrow on a tablet. */}
+        <div className="flex flex-wrap gap-2">
+          <Button className="flex-1 whitespace-nowrap" onClick={() => setAction('earn')}>
             <Plus className="size-5" />
             {t('customers.earn')}
           </Button>
           <Button
             variant="secondary"
+            className="flex-1 whitespace-nowrap"
             disabled={customer.loyaltyPoints === 0}
             onClick={() => setAction('redeem')}
           >
@@ -70,8 +87,12 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
 
         <section aria-label={t('customers.history')}>
           <h3 className="mb-2 font-semibold">{t('customers.history')}</h3>
-          {history.isPending ? (
-            <Spinner className="mx-auto my-4" />
+          {!history.data ? (
+            cannotLoad(history) ? (
+              <LoadProblem query={history} />
+            ) : (
+              <Skeleton className="min-h-24" />
+            )
           ) : entries.length === 0 ? (
             <p className="py-4 text-center text-sm text-muted">{t('customers.noHistory')}</p>
           ) : (
@@ -126,7 +147,7 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
       {action && (
         <PointsModal customer={customer} action={action} onClose={() => setAction(null)} />
       )}
-    </Card>
+    </>
   )
 }
 
@@ -139,6 +160,7 @@ interface PointsModalProps {
 function PointsModal({ customer, action, onClose }: PointsModalProps) {
   const { t } = useTranslation()
   const change = useChangePoints(customer.id)
+  const formId = useId()
   const [points, setPoints] = useState('')
   const [description, setDescription] = useState('')
 
@@ -158,21 +180,37 @@ function PointsModal({ customer, action, onClose }: PointsModalProps) {
           toast.success(t(action === 'earn' ? 'customers.earned' : 'customers.redeemed'))
           onClose()
         },
-        onError: (error) =>
-          toast.error(
-            getStatus(error) === 409
-              ? t('customers.notEnoughPoints')
-              : errorMessage(error, t('common.error')),
-          ),
       },
     )
   }
 
+  const refusal = !change.isError
+    ? null
+    : getStatus(change.error) === 409
+      ? t('customers.notEnoughPoints')
+      : errorMessage(change.error, t('common.error'))
+
   const title = action === 'earn' ? t('customers.earn') : t('customers.redeem')
 
   return (
-    <Modal open onClose={onClose} title={`${title} – ${customer.fullName}`}>
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+    <Modal
+      open
+      onClose={onClose}
+      locked={change.isPending}
+      title={`${title} – ${customer.fullName}`}
+      footer={
+        <>
+          <FormError message={refusal} />
+          <Button variant="secondary" disabled={change.isPending} onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" form={formId} disabled={!valid} loading={change.isPending}>
+            {title}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
         <Input
           label={t('customers.points')}
           type="number"
@@ -180,6 +218,7 @@ function PointsModal({ customer, action, onClose }: PointsModalProps) {
           step="1"
           inputMode="numeric"
           autoFocus
+          onWheel={leaveOnWheel}
           value={points}
           onChange={(event) => setPoints(event.target.value)}
           error={overBalance ? t('customers.notEnoughPoints') : undefined}
@@ -194,14 +233,6 @@ function PointsModal({ customer, action, onClose }: PointsModalProps) {
           value={description}
           onChange={(event) => setDescription(event.target.value)}
         />
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" disabled={!valid} loading={change.isPending}>
-            {title}
-          </Button>
-        </div>
       </form>
     </Modal>
   )

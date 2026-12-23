@@ -19,7 +19,7 @@ export function RouteError() {
   return (
     <div
       role="alert"
-      className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center"
+      className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center"
     >
       <TriangleAlert className="size-12 text-warning" aria-hidden="true" />
       <h1 className="text-xl font-semibold">{t('routeError.title')}</h1>
@@ -27,11 +27,12 @@ export function RouteError() {
         {t(outdated ? 'routeError.outdated' : 'routeError.message')}
       </p>
       <Button onClick={() => window.location.reload()}>
-        <RefreshCw className="size-5" />
+        <RefreshCw className="size-5" aria-hidden="true" />
         {t('routeError.reload')}
       </Button>
       {detail && (
-        <p className="max-w-md text-xs break-words text-muted">
+        // Someone has to read it out to an administrator: all of it, also on a phone.
+        <p className="w-full max-w-md text-xs [overflow-wrap:anywhere] text-muted">
           {t('routeError.detail')} <code>{detail}</code>
         </p>
       )}

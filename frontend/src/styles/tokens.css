@@ -1,0 +1,194 @@
+/*
+ * Design tokens: the one place where colour, radius, shadow and motion values live.
+ *
+ * The names and values follow the other Senic products (ADR-027, the brand preset of Senic
+ * Accounting). Components do not read these names: they use the Tailwind utilities mapped at
+ * the end of this file (bg-surface, text-muted, rounded-xl, ...).
+ *
+ * `npm run lint` runs scripts/token-contrast.mjs, which reads the two blocks below and fails
+ * when a text colour is under 4.5:1 on its background, or a control outline or focus ring under
+ * 3:1. Keep the blocks flat (`--name: value;` only): the script does not understand nesting.
+ */
+:root {
+  color-scheme: light; /* the browser's own controls: calendar icon, scroll bars, select lists */
+
+  --sa-color-canvas: #f7f5f1;
+  --sa-color-surface: #ffffff;
+  --sa-color-surface-subtle: #faf8f5;
+  --sa-color-surface-hover: #f2efea;
+  --sa-color-text: #1c1917;
+  --sa-color-text-muted: #5c5650;
+  --sa-color-primary: #0f766e;
+  --sa-color-primary-strong: #115e59;
+  --sa-color-primary-soft: #e3f3f0;
+  --sa-color-on-primary: #ffffff;
+  --sa-color-border: #e6e1d9;
+  --sa-color-border-strong: #8a8279;
+  --sa-color-focus: #0f766e;
+  /* A filled red button. Senic POS only: the status red is a text colour, light in the dark theme. */
+  --sa-color-danger-solid: #b42318;
+  --sa-color-danger-solid-hover: #8f1c13;
+  --sa-color-on-danger-solid: #ffffff;
+
+  --sa-status-neutral-text: #4a4540;
+  --sa-status-neutral-bg: #efebe6;
+  --sa-status-warning-text: #8a3d0c;
+  --sa-status-warning-bg: #fdf0d5;
+  --sa-status-success-text: #17663a;
+  --sa-status-success-bg: #def5e6;
+  --sa-status-danger-text: #b42318;
+  --sa-status-danger-bg: #fde8e6;
+
+  /* The dark menu rail; the same in both themes. White on the pill is 4.51:1: do not lighten it. */
+  --sa-sidebar-bg: #042f2e;
+  --sa-sidebar-text: #ffffff;
+  --sa-sidebar-muted: #a9cfc8;
+  --sa-sidebar-section: #8fbfb7;
+  --sa-sidebar-accent: #5fd4c3;
+  --sa-sidebar-on-accent: #04201d;
+  --sa-sidebar-active-bg: #128579;
+  --sa-sidebar-on-active: #ffffff;
+  --sa-sidebar-focus: #ffffff;
+
+  /* Chart series, used in this order. 4 and 5 are under 3:1 on white: such a chart needs labels
+     on the bars or its table beside it. Status colours are never a series colour. */
+  --sa-viz-1: #1a9486;
+  --sa-viz-2: #e2652a;
+  --sa-viz-3: #257de0;
+  --sa-viz-4: #f2a600;
+  --sa-viz-5: #ee7fac;
+  --sa-viz-6: #008a17;
+  --sa-viz-7: #6a4ce2;
+  --sa-viz-8: #ec4647;
+
+  --sa-shadow-card: 0 1px 2px rgb(28 25 23 / 0.05), 0 8px 24px -12px rgb(28 25 23 / 0.16);
+  --sa-shadow-dropdown: 0 8px 24px -6px rgb(28 25 23 / 0.16);
+  --sa-shadow-dialog: 0 24px 48px -12px rgb(28 25 23 / 0.28);
+
+  --sa-motion-fast: 120ms;
+  --sa-motion-base: 200ms;
+  --sa-motion-slow: 280ms;
+  --sa-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --sa-color-canvas: #151413;
+  --sa-color-surface: #1c1b19;
+  --sa-color-surface-subtle: #24221f;
+  --sa-color-surface-hover: #2e2b28;
+  --sa-color-text: #f4f1ec;
+  --sa-color-text-muted: #b3aca4;
+  --sa-color-primary: #5fd4c3;
+  --sa-color-primary-strong: #8ee3d6;
+  --sa-color-primary-soft: #123a36;
+  --sa-color-on-primary: #04201d;
+  --sa-color-border: #37332f;
+  --sa-color-border-strong: #7d756c;
+  --sa-color-focus: #5fd4c3;
+  --sa-color-danger-solid: #cf3a2e;
+  --sa-color-danger-solid-hover: #b42318;
+
+  --sa-status-neutral-text: #d8d2cb;
+  --sa-status-neutral-bg: #2f2b28;
+  --sa-status-warning-text: #f6c66a;
+  --sa-status-warning-bg: #3a2a10;
+  --sa-status-success-text: #86d9a5;
+  --sa-status-success-bg: #14331f;
+  --sa-status-danger-text: #f7a39b;
+  --sa-status-danger-bg: #43191a;
+
+  --sa-viz-1: #3fb3a3;
+  --sa-viz-2: #e76624;
+  --sa-viz-3: #338ced;
+  --sa-viz-4: #d28e05;
+  --sa-viz-5: #e24d8b;
+  --sa-viz-6: #0aac23;
+  --sa-viz-7: #9887ef;
+  --sa-viz-8: #eb6263;
+
+  /* Not `none`: Tailwind puts the shadow in a comma list, where `none` cancels the whole rule. */
+  --sa-shadow-card: 0 0 #0000;
+  --sa-shadow-dropdown: 0 8px 24px -6px rgb(0 0 0 / 0.5);
+  --sa-shadow-dialog: 0 24px 48px -12px rgb(0 0 0 / 0.6);
+}
+
+/* The Tailwind names. Components use these only. */
+@theme inline {
+  --color-bg: var(--sa-color-canvas);
+  --color-surface: var(--sa-color-surface);
+  --color-surface-muted: var(--sa-color-surface-subtle);
+  --color-surface-hover: var(--sa-color-surface-hover);
+  --color-border: var(--sa-color-border);
+  --color-border-strong: var(--sa-color-border-strong);
+  --color-fg: var(--sa-color-text);
+  --color-muted: var(--sa-color-text-muted);
+  --color-primary: var(--sa-color-primary);
+  --color-primary-strong: var(--sa-color-primary-strong);
+  --color-primary-soft: var(--sa-color-primary-soft);
+  --color-primary-fg: var(--sa-color-on-primary);
+  --color-focus: var(--sa-color-focus);
+
+  --color-neutral: var(--sa-status-neutral-text);
+  --color-neutral-soft: var(--sa-status-neutral-bg);
+  --color-success: var(--sa-status-success-text);
+  --color-success-soft: var(--sa-status-success-bg);
+  --color-warning: var(--sa-status-warning-text);
+  --color-warning-soft: var(--sa-status-warning-bg);
+  --color-danger: var(--sa-status-danger-text);
+  --color-danger-soft: var(--sa-status-danger-bg);
+  --color-danger-solid: var(--sa-color-danger-solid);
+  --color-danger-solid-hover: var(--sa-color-danger-solid-hover);
+  --color-danger-solid-fg: var(--sa-color-on-danger-solid);
+
+  --color-rail: var(--sa-sidebar-bg);
+  --color-rail-fg: var(--sa-sidebar-text);
+  --color-rail-muted: var(--sa-sidebar-muted);
+  --color-rail-section: var(--sa-sidebar-section);
+  --color-rail-accent: var(--sa-sidebar-accent);
+  --color-rail-accent-fg: var(--sa-sidebar-on-accent);
+  --color-rail-active: var(--sa-sidebar-active-bg);
+  --color-rail-active-fg: var(--sa-sidebar-on-active);
+  --color-rail-focus: var(--sa-sidebar-focus);
+
+  --color-viz-1: var(--sa-viz-1);
+  --color-viz-2: var(--sa-viz-2);
+  --color-viz-3: var(--sa-viz-3);
+  --color-viz-4: var(--sa-viz-4);
+  --color-viz-5: var(--sa-viz-5);
+  --color-viz-6: var(--sa-viz-6);
+  --color-viz-7: var(--sa-viz-7);
+  --color-viz-8: var(--sa-viz-8);
+
+  /* Controls 10 px, tiles inside a card 12, cards 16, sheets and featured cards 20. */
+  --radius-lg: 10px;
+  --radius-tile: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+
+  --shadow-card: var(--sa-shadow-card);
+  --shadow-dropdown: var(--sa-shadow-dropdown);
+  --shadow-dialog: var(--sa-shadow-dialog);
+
+  --font-sans: 'Noto Sans Thai Looped Variable', 'Leelawadee UI', Tahoma, system-ui, sans-serif;
+
+  /* Looped Thai letters with vowels and tone marks are taller than Latin ones. */
+  --text-xs--line-height: 1.5;
+  --text-sm--line-height: 1.6;
+  --text-base--line-height: 1.6;
+  --text-lg--line-height: 1.5;
+  --text-xl--line-height: 1.5;
+  --text-2xl--line-height: 1.5;
+  /* Page title, the figure of a KPI card, and the one leading figure of a page. */
+  --text-page: 28px;
+  --text-page--line-height: 1.5;
+  --text-kpi: 26px;
+  --text-kpi--line-height: 1.35;
+  --text-lead: 40px;
+  --text-lead--line-height: 1.3;
+
+  --ease-standard: var(--sa-ease-standard);
+  --default-transition-duration: var(--sa-motion-fast);
+  --default-transition-timing-function: var(--sa-ease-standard);
+}

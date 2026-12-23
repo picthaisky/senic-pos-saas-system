@@ -40,10 +40,6 @@ export const customersApi = {
 
 export const CUSTOMERS_KEY = ['customers'] as const
 
-export function useCustomers() {
-  return useQuery({ queryKey: [...CUSTOMERS_KEY, 'list'], queryFn: () => customersApi.list() })
-}
-
 export function useCustomersPage(search: string | undefined, query: PageQuery) {
   return useQuery({
     queryKey: [...CUSTOMERS_KEY, 'page', search, query],

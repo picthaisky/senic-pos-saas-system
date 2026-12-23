@@ -103,6 +103,17 @@ describe('change history page', () => {
     ).toBeInTheDocument()
   })
 
+  it('keeps the kind of record in the address, so that a reload shows the same list', async () => {
+    const router = renderApp('/audit?type=User')
+    await screen.findByRole('table', { name: t('nav.audit') })
+    expect(screen.getByLabelText(t('audit.filterType'))).toHaveValue('User')
+    expect(screen.queryByText('ข้าวสาร 1 กก.')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(t('audit.filterType')), { target: { value: '' } })
+    expect(await screen.findByText('ข้าวสาร 1 กก.')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+
   it('is closed to a cashier', async () => {
     renderApp('/audit', 'Cashier')
     await screen.findByRole('heading', { name: t('forbidden.title') })

@@ -1,6 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CUSTOMERS_KEY } from '@/features/customers/api'
 import { DASHBOARD_KEY } from '@/features/dashboard/api'
 import { INVENTORY_KEY } from '@/features/inventory/api'
+import { useTillStore } from '@/features/pos/till-store'
 import type { Order, OrderStatus } from '@/features/pos/types'
 import { api } from '@/lib/api'
 import { fetchAllPages, type Page, type PageQuery } from '@/lib/paging'
@@ -45,10 +47,23 @@ export function useCancelOrder() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => api.post<void>(`/orders/${id}/cancel`),
-    onSuccess: () => {
-      // The bill changed, its items are back in stock, the day's sales dropped, and the
-      // change history has a new line.
-      for (const queryKey of [ORDERS_KEY, INVENTORY_KEY, DASHBOARD_KEY, ['audit']]) {
+    onSuccess: (_, id) => {
+      // The till offers this bill for printing again: the paper must say that it is cancelled.
+      const { lastBill } = useTillStore.getState()
+      if (lastBill?.id === id) {
+        useTillStore.setState({ lastBill: { ...lastBill, status: 'Cancelled' } })
+      }
+      // The bill changed, its items are back in stock, the day's sales dropped, the customer's
+      // points were put right, and the change history has a new line.
+      const changed = [
+        ORDERS_KEY,
+        INVENTORY_KEY,
+        DASHBOARD_KEY,
+        CUSTOMERS_KEY,
+        ['reports'],
+        ['audit'],
+      ]
+      for (const queryKey of changed) {
         void queryClient.invalidateQueries({ queryKey })
       }
     },

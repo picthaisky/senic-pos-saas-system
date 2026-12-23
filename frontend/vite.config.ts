@@ -1,9 +1,25 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { loadEnv } from 'vite'
+import { loadEnv, type Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
+
+/** The font's licence (SIL OFL 1.1) asks that its text goes wherever the font goes. */
+function fontLicence(): Plugin {
+  return {
+    name: 'font-licence',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'licenses/noto-sans-thai-looped-OFL.txt',
+        source: readFileSync('node_modules/@fontsource-variable/noto-sans-thai-looped/LICENSE'),
+      })
+    },
+  }
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -14,6 +30,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      fontLicence(),
       VitePWA({
         registerType: 'prompt',
         includeAssets: ['favicon.ico', 'logo.svg', 'apple-touch-icon-180x180.png'],
@@ -22,8 +39,8 @@ export default defineConfig(({ mode }) => {
           short_name: 'Senic POS',
           description: 'Multi-tenant POS SaaS',
           lang: 'th',
-          theme_color: '#2563eb',
-          background_color: '#ffffff',
+          theme_color: '#042f2e',
+          background_color: '#f7f5f1',
           display: 'standalone',
           start_url: '/',
           icons: [
@@ -77,9 +94,8 @@ export default defineConfig(({ mode }) => {
             const scope = path[0]
             if (['react', 'react-dom', 'scheduler', 'react-router'].includes(name)) return 'react'
             if (['zod', 'react-hook-form'].includes(name) || scope === '@hookform') return 'forms'
-            if (name === 'recharts' || name.startsWith('d3-') || name === 'victory-vendor')
-              return 'charts'
             if (name === '@microsoft/signalr') return 'realtime'
+            if (name === 'lucide-react') return 'icons'
             if (
               ['axios', 'i18next', 'react-i18next', 'zustand', 'idb'].includes(name) ||
               scope === '@tanstack'
@@ -103,8 +119,8 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       globals: true,
       setupFiles: ['./src/test/setup.ts'],
-      // Playwright's end-to-end specs live in e2e/ and run with `npm run e2e`, not Vitest.
-      exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
+      // Playwright's specs run with `npm run e2e` and `npm run e2e:mock`, not Vitest.
+      exclude: ['e2e/**', 'e2e-mock/**', 'node_modules/**', 'dist/**'],
       // Room for several 5s waits (see asyncUtilTimeout in the setup file) within one test.
       testTimeout: 20_000,
       alias: {

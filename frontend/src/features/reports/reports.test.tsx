@@ -90,6 +90,9 @@ describe('reports page', () => {
     renderApp('/reports')
     await (await loaded()).findByText(formatCurrency(report.totals.netSales))
 
+    // The two dates appear for a period that is none of the usual ones.
+    expect(screen.queryByLabelText(t('orders.from'))).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: t('filters.custom') }))
     fireEvent.change(screen.getByLabelText(t('orders.from')), { target: { value: day(0) } })
     await waitFor(() =>
       expect(

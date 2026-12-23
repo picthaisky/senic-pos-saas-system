@@ -44,6 +44,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - run: npm ci
+      # Also the contrast of the design tokens (scripts/token-contrast.mjs).
       - run: npm run lint
       - run: npm run format:check
       - run: npm test

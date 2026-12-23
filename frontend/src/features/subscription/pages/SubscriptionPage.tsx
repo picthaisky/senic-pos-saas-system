@@ -1,6 +1,9 @@
 import { CalendarClock, Check, Minus, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Badge, Button, Card, ErrorState, PageHeader, PageSpinner } from '@/components/ui'
+import { Badge, Card, EmptyState, PageHeader } from '@/components/ui'
+import { cannotLoad } from '@/features/reports/shared/load'
+import { LoadProblem } from '@/features/reports/shared/LoadProblem'
+import { Skeleton } from '@/features/reports/shared/Skeleton'
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format'
 import {
   FEATURE_KEYS,
@@ -31,28 +34,21 @@ export function SubscriptionPage() {
     <>
       <PageHeader title={t('nav.subscription')} />
 
-      {subscription.isPending ? (
-        <PageSpinner />
-      ) : subscription.isError ? (
-        <Card>
-          <ErrorState
-            message={t('common.loadFailed')}
-            action={
-              <Button variant="secondary" onClick={() => void subscription.refetch()}>
-                {t('common.retry')}
-              </Button>
-            }
-          />
-        </Card>
-      ) : subscription.data === null ? (
-        <Card>
-          <div className="flex flex-col items-center gap-3 py-8 text-center text-muted">
-            <CalendarClock className="size-12" aria-hidden="true" />
-            <p>{t('subscription.none')}</p>
-          </div>
-        </Card>
-      ) : (
+      {subscription.data ? (
         <SubscriptionCard subscription={subscription.data} />
+      ) : (
+        <Card>
+          {subscription.data === null ? (
+            <EmptyState
+              title={t('subscription.none')}
+              illustration={<CalendarClock className="size-12" />}
+            />
+          ) : cannotLoad(subscription) ? (
+            <LoadProblem query={subscription} />
+          ) : (
+            <Skeleton className="min-h-80" />
+          )}
+        </Card>
       )}
     </>
   )
@@ -96,14 +92,14 @@ function SubscriptionCard({ subscription }: { subscription: Subscription }) {
       {warning && (
         <p
           role="alert"
-          className="mb-4 flex items-center gap-2 rounded-lg bg-warning/15 px-3 py-2 text-sm"
+          className="mb-4 flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm"
         >
           <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
           {warning}
         </p>
       )}
       {!subscription.enforced && (
-        <p role="note" className="mb-4 rounded-lg bg-fg/5 px-3 py-2 text-sm">
+        <p role="note" className="mb-4 rounded-lg bg-neutral-soft px-3 py-2 text-sm">
           {t('subscription.notEnforced')}
         </p>
       )}

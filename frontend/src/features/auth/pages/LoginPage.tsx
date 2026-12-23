@@ -1,4 +1,4 @@
-import { Eye, EyeOff } from 'lucide-react'
+import { CircleQuestionMark, Eye, EyeOff, LockKeyhole, Mail, Store, WifiOff } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation, useSearchParams } from 'react-router'
@@ -7,10 +7,21 @@ import { Button, Input } from '@/components/ui'
 import { errorMessage, getStatus } from '@/lib/api'
 import { env } from '@/lib/env'
 import { useAuthStore } from '@/stores/auth'
+import { useNetworkStore } from '@/stores/network'
 import { authApi } from '../api'
+import { AuthLayout } from '../components/AuthLayout'
+import { Notice } from '../components/Notice'
+import { type SessionEnd, useSessionEnd } from '../session-end'
 import { rememberedShop, rememberShop } from '../shop-code'
 
 const MIN_PASSWORD_LENGTH = 6
+
+/** Why someone is here who did not sign out. */
+const REASONS = {
+  ended: 'auth.sessionEnded',
+  plan: 'errors.subscription_inactive',
+  support: 'auth.supportEnded',
+} as const satisfies Record<SessionEnd, string>
 
 /** Only same-origin paths are accepted, so a crafted link cannot redirect off-site after login. */
 function safeReturnUrl(value: string | null): string {
@@ -22,6 +33,8 @@ export function LoginPage() {
   const [searchParams] = useSearchParams()
   const status = useAuthStore((state) => state.status)
   const setSession = useAuthStore((state) => state.setSession)
+  const reason = useSessionEnd((state) => state.reason)
+  const online = useNetworkStore((state) => state.online)
 
   // The shop rarely changes on a given device, so it is remembered between visits: its code,
   // or the tenant id that devices used before shops had codes.
@@ -31,6 +44,10 @@ export function LoginPage() {
   const [email, setEmail] = useState(() => (state as { email?: string } | null)?.email ?? '')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  // Whether the password was left once: nobody is told off for the first letter of it.
+  const [passwordLeft, setPasswordLeft] = useState(false)
+  // Where typing starts on a device that knows its shop.
+  const [firstEmpty] = useState(() => (!shop ? null : email ? 'password' : 'email'))
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -45,7 +62,9 @@ export function LoginPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    setPasswordLeft(true)
     if (passwordError) return
+    const fields = (event.currentTarget as HTMLFormElement).elements
     setSubmitting(true)
     setError(null)
     try {
@@ -59,92 +78,112 @@ export function LoginPage() {
     } catch (err) {
       // 400 = the shop code or email is malformed; to the user that is the same mistake as a 401.
       const status = getStatus(err)
-      // 429 = too many wrong passwords for this account, or too many requests from this network.
-      // 403 = the password was right, but the shop's plan does not let it work now: say why.
+      const refused = status === 401 || status === 400
+      // No status = no answer. 429 = too many wrong passwords for this account, or too many
+      // requests from this network. 403 = the password was right, but the shop's plan does not
+      // let it work now: say why.
       setError(
-        status === 429
-          ? t('auth.tooManyAttempts')
-          : status === 401 || status === 400
-            ? t('auth.invalidCredentials')
-            : errorMessage(err, t('common.error')),
+        refused
+          ? t('auth.invalidCredentials')
+          : errorMessage(
+              err,
+              t(
+                status === undefined
+                  ? 'auth.noConnection'
+                  : status === 429
+                    ? 'auth.tooManyAttempts'
+                    : 'common.error',
+              ),
+            ),
       )
       setSubmitting(false)
+      // Always the password, whichever of the three was wrong: it is the one that cannot be read.
+      const field = fields.namedItem('password')
+      if (refused && field instanceof HTMLInputElement) {
+        field.focus()
+        field.select()
+      }
     }
   }
 
   const PasswordIcon = showPassword ? EyeOff : Eye
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-8 shadow-sm">
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <img src="/logo.svg" alt="" className="size-14" />
-          <h1 className="text-2xl font-semibold">{t('app.name')}</h1>
-          <p className="text-sm text-muted">{t('app.tagline')}</p>
-        </div>
+    <AuthLayout title={t('auth.title')}>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-5" aria-label={t('auth.title')}>
+        {!error &&
+          (!online ? (
+            <Notice tone="warning" icon={WifiOff}>
+              {t('auth.noConnection')}
+            </Notice>
+          ) : (
+            reason && (
+              <Notice tone={reason === 'plan' ? 'warning' : 'neutral'}>{t(REASONS[reason])}</Notice>
+            )
+          ))}
+        <Input
+          label={t('auth.shopCode')}
+          name="shopCode"
+          leading={<Store className="size-5" />}
+          value={shop}
+          onChange={(event) => setShop(event.target.value)}
+          hint={t('auth.shopCodeHint')}
+          autoComplete="organization"
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={100}
+          required
+        />
+        <Input
+          label={t('auth.email')}
+          name="email"
+          leading={<Mail className="size-5" />}
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          autoComplete="username"
+          autoFocus={firstEmpty === 'email'}
+          required
+        />
+        <Input
+          label={t('auth.password')}
+          name="password"
+          leading={<LockKeyhole className="size-5" />}
+          type={showPassword ? 'text' : 'password'}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          onBlur={() => setPasswordLeft(password.length > 0)}
+          autoComplete="current-password"
+          autoFocus={firstEmpty === 'password'}
+          error={passwordLeft ? passwordError : undefined}
+          required
+          trailing={
+            <button
+              type="button"
+              onClick={() => setShowPassword((shown) => !shown)}
+              aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+              aria-pressed={showPassword}
+              className="flex size-11 cursor-pointer items-center justify-center rounded-lg text-muted hover:text-fg"
+            >
+              <PasswordIcon className="size-5" />
+            </button>
+          }
+        />
+        {error && <Notice tone="danger">{error}</Notice>}
+        <Button type="submit" size="lg" loading={submitting} className="w-full">
+          {submitting ? t('auth.submitting') : t('auth.submit')}
+        </Button>
+      </form>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4" aria-label={t('auth.title')}>
-          {error && (
-            <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
-              {error}
-            </p>
-          )}
-          <Input
-            label={t('auth.shopCode')}
-            name="shopCode"
-            value={shop}
-            onChange={(event) => setShop(event.target.value)}
-            hint={t('auth.shopCodeHint')}
-            autoComplete="organization"
-            autoCapitalize="characters"
-            autoCorrect="off"
-            spellCheck={false}
-            maxLength={100}
-            required
-          />
-          <Input
-            label={t('auth.email')}
-            name="email"
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            autoComplete="username"
-            required
-          />
-          <Input
-            label={t('auth.password')}
-            name="password"
-            type={showPassword ? 'text' : 'password'}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            error={passwordError}
-            required
-            trailing={
-              <button
-                type="button"
-                onClick={() => setShowPassword((shown) => !shown)}
-                aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
-                aria-pressed={showPassword}
-                className="flex size-10 cursor-pointer items-center justify-center rounded-lg text-muted hover:text-fg"
-              >
-                <PasswordIcon className="size-5" />
-              </button>
-            }
-          />
-          <Button type="submit" loading={submitting} className="mt-2 w-full">
-            {t('auth.submit')}
-          </Button>
-        </form>
+      <p className="mt-5 flex items-start gap-2.5 rounded-lg border border-border bg-surface-muted p-3.5 text-sm text-muted">
+        <CircleQuestionMark className="mt-0.5 size-4.5 shrink-0 text-primary" aria-hidden="true" />
+        <span>{t('auth.forgotPassword')}</span>
+      </p>
 
-        <p className="mt-4 text-center text-sm text-muted">{t('auth.forgotPassword')}</p>
-
-        {env.useMocks && (
-          <p className="mt-6 rounded-lg bg-warning/10 px-3 py-2 text-xs text-muted">
-            {t('auth.mockHint')}
-          </p>
-        )}
-      </div>
-    </main>
+      {env.useMocks && (
+        <p className="mt-3 rounded-lg bg-warning-soft px-3 py-2 text-xs">{t('auth.mockHint')}</p>
+      )}
+    </AuthLayout>
   )
 }

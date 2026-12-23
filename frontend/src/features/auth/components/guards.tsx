@@ -11,7 +11,7 @@ export function RequireAuth() {
 
   if (status === 'loading') {
     return (
-      <div className="flex min-h-screen">
+      <div className="flex min-h-dvh">
         <PageSpinner />
       </div>
     )

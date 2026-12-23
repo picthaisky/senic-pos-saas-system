@@ -12,7 +12,7 @@ describe('App sign-in flow', () => {
     installMockApi(api)
   })
 
-  it('signs in, shows the menu for the role, restores the session and signs out', async () => {
+  it('signs in, opens the page for the role, restores the session and signs out', async () => {
     const first = render(<App />)
 
     // No refresh cookie yet, so the startup check lands on the login page.
@@ -31,7 +31,8 @@ describe('App sign-in flow', () => {
     // A cashier starts on the till: the dashboard is for roles that may see sales figures.
     await screen.findByRole('heading', { name: i18n.t('nav.pos') })
     expect(screen.getByText(i18n.t('roles.Cashier'))).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: i18n.t('nav.pos') })).toBeInTheDocument()
+    // It is their only page, so there is no menu.
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: i18n.t('nav.inventory') })).not.toBeInTheDocument()
 
     // A reload keeps the user signed in via the refresh call.
@@ -39,6 +40,7 @@ describe('App sign-in flow', () => {
     render(<App />)
     await screen.findByRole('heading', { name: i18n.t('nav.pos') })
 
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('topbar.userMenu') }))
     fireEvent.click(screen.getByRole('button', { name: i18n.t('topbar.logout') }))
     await screen.findByRole('form', { name: i18n.t('auth.title') })
   })

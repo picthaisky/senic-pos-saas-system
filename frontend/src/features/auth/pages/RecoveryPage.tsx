@@ -1,11 +1,15 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
+import { CircleCheck } from 'lucide-react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { LOGIN_PATH } from '@/app/navigation'
 import { Button, Input, PageSpinner } from '@/components/ui'
 import { errorMessage, getProblem, getStatus } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { authApi, type RecoveryAccount, type RecoveryCompleted } from '../api'
+import { AuthLayout } from '../components/AuthLayout'
+import { Notice } from '../components/Notice'
+import { ToSignIn } from '../components/ToSignIn'
 import { rememberShop } from '../shop-code'
 import { signOut } from '../sign-out'
 
@@ -37,23 +41,9 @@ export function RecoveryPage() {
   }, [hash, pathname, navigate])
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-8 shadow-sm">
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <img src="/logo.svg" alt="" className="size-14" />
-          <h1 className="text-2xl font-semibold">{t('recovery.title')}</h1>
-        </div>
-        {token ? <Recovery key={token} token={token} /> : <LinkUnusable reason="missing" />}
-      </div>
-    </main>
-  )
-}
-
-function Message({ children }: { children: ReactNode }) {
-  return (
-    <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
-      {children}
-    </p>
+    <AuthLayout title={t('recovery.title')}>
+      {token ? <Recovery key={token} token={token} /> : <LinkUnusable reason="missing" />}
+    </AuthLayout>
   )
 }
 
@@ -65,12 +55,10 @@ function LinkUnusable({ reason }: { reason: 'missing' | 'refused' }) {
   const { t } = useTranslation()
   return (
     <div className="flex flex-col gap-4">
-      <Message>
+      <Notice tone="danger">
         {reason === 'missing' ? t('recovery.linkMissing') : t('errors.recovery_link_invalid')}
-      </Message>
-      <Link to={LOGIN_PATH} className="text-center text-sm text-primary hover:underline">
-        {t('recovery.toSignIn')}
-      </Link>
+      </Notice>
+      <ToSignIn />
     </div>
   )
 }
@@ -81,11 +69,11 @@ const isInvalid = (error: unknown) => getProblem(error)?.code === 'recovery_link
 function Failure({ error }: { error: unknown }) {
   const { t } = useTranslation()
   return (
-    <Message>
+    <Notice tone="danger">
       {getStatus(error) === 429
         ? t('auth.tooManyAttempts')
         : errorMessage(error, t('common.error'))}
-    </Message>
+    </Notice>
   )
 }
 
@@ -189,13 +177,12 @@ function PasswordForm({
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-5"
       aria-label={t('recovery.title')}
     >
-      <p className="text-sm text-muted">
+      <p className="text-muted">
         {t('recovery.intro', { name: account.name, shop: account.shopName })}
       </p>
-      {error !== null && <Failure error={error} />}
       {/* Read-only, and there so that password managers save the password under this email. */}
       <Input
         label={t('auth.email')}
@@ -221,7 +208,8 @@ function PasswordForm({
         autoComplete="new-password"
         error={submitted ? confirmationError : undefined}
       />
-      <Button type="submit" loading={saving} className="mt-2 w-full">
+      {error !== null && <Failure error={error} />}
+      <Button type="submit" size="lg" loading={saving} className="mt-1 w-full">
         {t('recovery.submit')}
       </Button>
     </form>
@@ -243,16 +231,20 @@ function Completed({ completed }: { completed: RecoveryCompleted }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <p role="status" className="text-sm">
-        {t('recovery.done')}
+      <p
+        role="status"
+        className="flex items-start gap-2.5 rounded-lg bg-success-soft px-3 py-2.5 text-sm text-success"
+      >
+        <CircleCheck className="mt-0.5 size-4.5 shrink-0" aria-hidden="true" />
+        <span>{t('recovery.done')}</span>
       </p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-border bg-surface-muted p-3.5">
         <dt className="text-muted">{t('auth.shopCode')}</dt>
         <dd className="font-mono break-all select-all">{completed.shopCode}</dd>
         <dt className="text-muted">{t('auth.email')}</dt>
         <dd className="break-all">{completed.email}</dd>
       </dl>
-      <Button loading={leaving} onClick={() => void handleSignIn()} className="w-full">
+      <Button size="lg" loading={leaving} onClick={() => void handleSignIn()} className="w-full">
         {t('recovery.toSignIn')}
       </Button>
     </div>

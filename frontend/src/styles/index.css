@@ -1,53 +1,69 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source('../');
+@import '@fontsource-variable/noto-sans-thai-looped/index.css';
+@import './tokens.css';
+
+/* Class names that only a test mentions need no style. */
+@source not '../**/*.test.*';
+@source not '../test';
+@source not '../mocks';
+/* Words of the code that are also names of classes, which nothing here uses. */
+@source not inline('{collapse,filter,outline,resize,ring,transform}');
 
 /* Dark mode is driven by data-theme on <html> so the theme store can switch it at runtime. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* Semantic tokens: components use bg-surface / text-fg / bg-primary instead of raw palette
-   colours, so a tenant theme only has to override these variables. */
-:root {
-  --app-bg: #f8fafc;
-  --app-surface: #ffffff;
-  --app-border: #e2e8f0;
-  --app-fg: #0f172a;
-  --app-muted: #64748b;
-  --app-primary: #2563eb;
-  --app-primary-fg: #ffffff;
-  --app-danger: #dc2626;
-  --app-success: #16a34a;
-  --app-warning: #d97706;
-}
-
-[data-theme='dark'] {
-  --app-bg: #0b1120;
-  --app-surface: #111827;
-  --app-border: #1f2937;
-  --app-fg: #f1f5f9;
-  --app-muted: #94a3b8;
-  --app-primary: #3b82f6;
-  --app-primary-fg: #ffffff;
-  --app-danger: #f87171;
-  --app-success: #4ade80;
-  --app-warning: #fbbf24;
-}
-
-@theme inline {
-  --color-bg: var(--app-bg);
-  --color-surface: var(--app-surface);
-  --color-border: var(--app-border);
-  --color-fg: var(--app-fg);
-  --color-muted: var(--app-muted);
-  --color-primary: var(--app-primary);
-  --color-primary-fg: var(--app-primary-fg);
-  --color-danger: var(--app-danger);
-  --color-success: var(--app-success);
-  --color-warning: var(--app-warning);
-  --font-sans: 'Sarabun', 'Noto Sans Thai', ui-sans-serif, system-ui, sans-serif;
-}
-
 @layer base {
   body {
     @apply bg-bg text-fg font-sans antialiased;
+  }
+
+  /* A file field is as wide as its two texts, which on a phone pushed forms past the edge. */
+  input[type='file'] {
+    width: 0;
+    min-width: 100%;
+  }
+
+  /* Every control that has no focus style of its own: links, sort buttons, tabs. */
+  :focus-visible {
+    outline: 2px solid var(--sa-color-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Where components/ui/Toaster.tsx puts its messages: clear of the pay button in every layout. */
+@layer components {
+  .toaster {
+    align-items: center;
+    top: calc(env(safe-area-inset-top) + 4.5rem); /* under the top bar, or the till's search row */
+  }
+
+  @media (width >= 48rem) {
+    body:not(:has([data-toasts='top'])) .toaster {
+      top: auto;
+      bottom: 1rem;
+      align-items: flex-end;
+    }
+  }
+}
+
+/*
+ * For people who asked their device for less motion: no slides or fades. The loading spinner
+ * keeps turning, slowly: a still one would look like a page that hangs.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  *::backdrop {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .animate-spin {
+    animation-duration: 3s !important;
+    animation-iteration-count: infinite !important;
   }
 }
 
@@ -61,6 +77,10 @@
 }
 
 @media print {
+  :root {
+    color-scheme: light !important; /* no dark page margins from a till in the dark theme */
+  }
+
   #root {
     display: none !important;
   }
@@ -82,6 +102,9 @@
 .receipt {
   width: 72mm;
   max-width: 100%;
+  /* Pinned, not the font of the screens: the paper and the PDF change together, after a test
+     print on 80 mm paper. */
+  font-family: 'Sarabun', 'Noto Sans Thai', ui-sans-serif, system-ui, sans-serif;
   font-size: 12px;
   line-height: 1.35;
   color: #000;

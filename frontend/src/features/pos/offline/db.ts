@@ -10,7 +10,10 @@ export interface CatalogSnapshot {
   syncedAt: string
 }
 
-/** A sale made while the server was unreachable, waiting to be sent. */
+/**
+ * A sale kept on this device until the server has answered. The shape is shared with older
+ * releases (a till may be rolled back while sales wait) and with the backup file: add nothing.
+ */
 export interface QueuedOrder {
   /** Same id as `request.clientOrderId`; the server uses it to ignore duplicates. */
   clientOrderId: string
@@ -55,14 +58,43 @@ function db() {
 
 export const offlineDb = {
   getCatalog: async (tenantId: string) => (await db()).get('catalog', tenantId),
-  putCatalog: async (snapshot: CatalogSnapshot) =>
-    void (await (await db()).put('catalog', snapshot)),
+  /**
+   * Reads the copy, changes it and writes it back as one step, so two changes at the same time
+   * (a sale lowering the stock, a download replacing the copy, another tab) never undo each
+   * other. `change` answers undefined to leave the copy as it is. Returns the copy afterwards.
+   */
+  changeCatalog: async (
+    tenantId: string,
+    change: (snapshot: CatalogSnapshot | undefined) => CatalogSnapshot | undefined,
+  ) => {
+    const transaction = (await db()).transaction('catalog', 'readwrite')
+    const before = await transaction.store.get(tenantId)
+    const after = change(before)
+    if (after) await transaction.store.put(after)
+    await transaction.done
+    return after ?? before
+  },
 
   /** Oldest first, so orders are sent in the order they were made. */
   listOrders: async (tenantId: string) =>
     (await (await db()).getAllFromIndex('orderQueue', 'byTenant', tenantId)).sort((a, b) =>
       a.createdAt.localeCompare(b.createdAt),
     ),
+  getOrder: async (clientOrderId: string) => (await db()).get('orderQueue', clientOrderId),
+  /**
+   * Changes an order that is still there, as one step. An order another tab has sent or
+   * discarded in the meantime is not put back.
+   */
+  changeOrder: async (
+    clientOrderId: string,
+    change: (order: QueuedOrder) => QueuedOrder | undefined,
+  ) => {
+    const transaction = (await db()).transaction('orderQueue', 'readwrite')
+    const order = await transaction.store.get(clientOrderId)
+    const changed = order && change(order)
+    if (changed) await transaction.store.put(changed)
+    await transaction.done
+  },
   putOrder: async (order: QueuedOrder) => void (await (await db()).put('orderQueue', order)),
   deleteOrder: async (clientOrderId: string) => (await db()).delete('orderQueue', clientOrderId),
 }

@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Senic POS",
-    "tagline": "Point of sale for multi-branch stores"
+    "tagline": "Point of sale"
   },
   "common": {
     "loading": "Loading…",
@@ -36,6 +36,16 @@
     "previous": "Previous page",
     "next": "Next page"
   },
+  "table": {
+    "sortBy": "Sort by",
+    "ascending": "Lowest first, press to switch",
+    "descending": "Highest first, press to switch"
+  },
+  "modal": {
+    "discardQuestion": "What you typed is not saved yet. Close anyway?",
+    "keepEditing": "Keep editing",
+    "discard": "Close without saving"
+  },
   "nav": {
     "dashboard": "Dashboard",
     "pos": "Point of sale",
@@ -48,13 +58,29 @@
     "subscription": "Subscription",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
-    "reports": "Reports"
+    "reports": "Reports",
+    "main": "Main menu",
+    "expand": "Expand menu",
+    "collapse": "Collapse menu",
+    "skip": "Skip to main content",
+    "shortcuts": "Bottom shortcuts",
+    "menu": "Menu"
   },
   "topbar": {
     "switchToDark": "Switch to dark mode",
     "switchToLight": "Switch to light mode",
     "switchLanguage": "เปลี่ยนเป็นภาษาไทย",
-    "logout": "Sign out"
+    "logout": "Sign out",
+    "userMenu": "User menu"
+  },
+  "plan": {
+    "view": "View plan",
+    "locked": "not in your plan",
+    "notIncluded": "Your shop's plan does not include this. The owner can contact the provider to change the plan."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "message": "The link may be wrong or the page has moved"
   },
   "roles": {
     "Admin": "Administrator",
@@ -65,7 +91,7 @@
   "auth": {
     "title": "Sign in",
     "shopCode": "Shop code",
-    "shopCodeHint": "For example K7RM-4WXC. Your shop's long tenant ID works too.",
+    "shopCodeHint": "For example K7RM-4WXC. If your shop has no code yet, use the long ID from your provider.",
     "forgotPassword": "Forgot your password? Ask your shop's owner or administrator. If nobody in the shop can sign in, contact your provider.",
     "email": "Email",
     "password": "Password",
@@ -75,7 +101,12 @@
     "invalidCredentials": "Incorrect shop code, email or password",
     "passwordTooShort": "Password must be at least 6 characters",
     "mockHint": "Mock mode: any email and password (6+ characters) works. Start the email with admin@, cashier@ or viewer@ to try each role.",
-    "tooManyAttempts": "Too many sign-in attempts. Please wait a while and try again."
+    "tooManyAttempts": "Too many sign-in attempts. Please wait a while and try again.",
+    "language": "Language",
+    "submitting": "Signing in…",
+    "noConnection": "No internet connection, so you cannot sign in. Check the connection and try again.",
+    "sessionEnded": "Your last session has ended. Please sign in again. The sales waiting on this device are not lost.",
+    "supportEnded": "The support view has ended. If you still need it, ask for a new link in the provider's console."
   },
   "forbidden": {
     "title": "Access denied",
@@ -85,18 +116,42 @@
   "dashboard": {
     "period": "Period",
     "lastDays": "Last {{count}} days",
-    "totalSales": "Sales",
-    "orders": "Orders",
-    "ordersCount_one": "{{count}} order",
-    "ordersCount_other": "{{count}} orders",
-    "averageOrder": "Average order",
-    "lowStock": "Low-stock items",
+    "totalSales": "Net sales",
+    "orders": "Bills",
+    "ordersCount_one": "{{count}} bill",
+    "ordersCount_other": "{{count}} bills",
+    "averageOrder": "Average per bill",
     "salesByDay": "Sales by day",
     "topItems": "Top items",
     "date": "Date",
     "item": "Item",
     "unitsSold": "Units sold",
-    "noSales": "No sales in this period yet"
+    "noSales": "No sales in this period yet",
+    "updatedAt": "As of {{time}}",
+    "salesToday": "Sales today",
+    "yesterday": "All of yesterday: {{amount}}",
+    "byMethodNote": "From recorded bills, not from counting the cash",
+    "noSalesToday": "No sales yet today",
+    "viewToday": "View today's bills",
+    "attention": "Needs your attention",
+    "attentionNone": "Nothing needs your attention right now",
+    "lowStockCount": "Low stock: {{number}}",
+    "viewLowStock": "View low-stock items",
+    "onThisDevice": "On this device",
+    "withoutCost": "{{period}}: {{amount}} of sales has no cost yet",
+    "withoutCostNote": "Gross profit is therefore incomplete",
+    "viewWithoutCost": "View items without a cost",
+    "netSalesHint": "After discounts, VAT included if any",
+    "ordersHint": "Completed bills only",
+    "averageHint": "Net sales divided by bills",
+    "viewByDay": "View each day",
+    "viewBills": "View these bills",
+    "viewByItem": "View profit by item",
+    "viewAllItems": "View all items",
+    "topItemsNote": "After line discounts, before bill discounts",
+    "pieces": "{{number}} pcs",
+    "showTable": "Show as table",
+    "showChart": "Show as chart"
   },
   "inventory": {
     "addItem": "Add item",
@@ -120,16 +175,21 @@
     "activeForSale": "Available for sale",
     "lowStock": "Low stock",
     "searchPlaceholder": "Item name or SKU",
-    "empty": "No items found",
+    "empty": "No items yet. Add them one by one or import a file.",
     "saved": "Item saved",
     "deleted": "Item deleted",
     "deleteTitle": "Delete item",
-    "deleteConfirm": "Delete “{{name}}”? This cannot be undone.",
+    "deleteConfirm": "Delete “{{name}}”? This cannot be undone. An item that has been sold cannot be deleted; stop selling it instead.",
     "image": "Picture",
     "imageHint": "JPEG, PNG or WebP. The picture is made smaller before it is saved.",
     "imageOf": "Picture of {{name}}",
     "removeImage": "Remove the picture",
-    "imageFailed": "The item was saved, but its picture was not. Try adding the picture again."
+    "imageFailed": "The item was saved, but its picture was not. Try adding the picture again.",
+    "noMatch": "No items match the filters",
+    "allStatuses": "All statuses",
+    "left": "{{number}} in stock",
+    "lowLeft": "Low stock, {{number}} left",
+    "outOfStock": "Out of stock"
   },
   "customers": {
     "addCustomer": "Add customer",
@@ -142,12 +202,12 @@
     "points": "Loyalty points",
     "viewNamed": "View {{name}}",
     "deleteNamed": "Delete {{name}}",
-    "empty": "No customers yet",
+    "empty": "No customers yet. Add one to collect points and see their history.",
     "selectPrompt": "Select a customer to see their details",
     "created": "Customer added",
     "deleted": "Customer deleted",
     "deleteTitle": "Delete customer",
-    "deleteConfirm": "Delete “{{name}}”? This cannot be undone.",
+    "deleteConfirm": "Delete “{{name}}”? They leave the customer list. Their past bills stay.",
     "earn": "Add points",
     "redeem": "Redeem points",
     "earned": "Points added",
@@ -386,6 +446,7 @@
     "branch": "Branch",
     "branchHint": "For example: Head office, or Branch 00001",
     "receiptFooter": "Receipt footer",
+    "receiptFooterHint": "Do not write “tax invoice” here. This system issues receipts only.",
     "vat": "Value added tax (VAT)",
     "vatMode": "The shop and VAT",
     "vatModes": {
@@ -413,17 +474,10 @@
     "pointValueExample": "100 points take {{amount}} off"
   },
   "pos": {
-    "scanBarcode": "Scan barcode",
-    "scanPlaceholder": "Scan or type a barcode, then press Enter",
-    "searchProducts": "Search products",
-    "results": "Search results",
     "noResults": "No items match “{{query}}”",
-    "barcodeNotFound": "No item has barcode {{barcode}}",
-    "inStock": "{{count}} in stock",
+    "barcodeNotFound": "Barcode {{barcode}} not found. This item is not in the cart",
     "outOfStock": "Out of stock",
-    "outOfStockNamed": "Not enough {{name}} in stock",
     "cart": "Cart",
-    "itemCount": "{{count}} items in cart",
     "emptyCart": "The cart is empty",
     "each": "{{price}} each",
     "removeNamed": "Remove {{name}} from cart",
@@ -444,7 +498,6 @@
     "newSale": "New sale",
     "taxIncluded": "Includes {{rate}}% VAT",
     "discount": "Discount",
-    "lineDiscount": "Discount (฿)",
     "lineDiscountNamed": "Discount on {{name}} (฿)",
     "billDiscount": "Bill discount",
     "billDiscountKind": "Discount unit",
@@ -454,7 +507,131 @@
     "usePointsHint": "{{balance}} points; up to {{max}} on this bill (1 point = {{value}})",
     "usePointsOffline": "Points cannot be used while offline",
     "pointsDiscount": "Points discount ({{points}} points)",
-    "pointsNeedServer": "A bill that uses points needs a connection. Try again, or remove the points and sell."
+    "unknownResult": "The result of this bill is not known yet. Press “Try again”; it will not be saved twice.",
+    "tryAgain": "Try again",
+    "discountTooLarge": "Discount cannot be more than {{max}}",
+    "freeBillTitle": "This bill is ฿0.00",
+    "freeBillConfirm": "This bill is ฿0.00. Record the sale?",
+    "freeBillRecord": "Record the sale",
+    "settingsLoading": "Loading the shop settings. Please wait a moment.",
+    "settingsMissing": "Shop settings have not loaded. This total may be missing VAT. Connect to the internet before selling.",
+    "amountDiffers": "The saved amount is {{saved}}, but {{shown}} was shown at the sale",
+    "collectMore": "Collect {{amount}} more",
+    "giveBack": "Give back {{amount}}",
+    "lateNumber": "The sale has reached the server. It has a bill number now, and the receipt can be printed.",
+    "notice": {
+      "title": "Till notices",
+      "count_one": "{{count}} time",
+      "count_other": "{{count}} times",
+      "lookupFailed": "Could not look up {{barcode}}. The item is not in the cart. Please scan again.",
+      "itemInactive": "{{name}} is not for sale, so it is not in the cart",
+      "outOfStock": "{{name}} is out of stock in the system, so it was not added. If you have it, ask the owner to correct the count in Inventory.",
+      "stockLimit": "The system has {{available}} of {{name}} left",
+      "priceUpdated": "The price of {{name}} changed from {{old}} to {{new}}",
+      "scanDuringPayment": "{{barcode}} was scanned but not added to the bill. Finish or close the payment first, then scan it again.",
+      "scanNotAdded": "{{barcode}} is not in the cart. Please scan it again.",
+      "cartRestored": "Your open bill is back. Please check the items.",
+      "saleKept": "The sale before this one is kept. Do not charge it again. If it has not reached the server yet, it is sent automatically."
+    },
+    "tone": {
+      "mute": "Turn the scan warning sound off",
+      "unmute": "Turn the scan warning sound on"
+    },
+    "grid": {
+      "scanOrSearch": "Scan a barcode or search products",
+      "placeholder": "Barcode, name or SKU",
+      "clearSearch": "Clear search",
+      "lookingUp": "Looking up items…",
+      "title": "Products",
+      "categories": "Product categories",
+      "all": "All",
+      "noCategory": "No category",
+      "showMore": "Show {{count}} more",
+      "loading": "Loading products…",
+      "emptyManager": "Your shop has no products yet. Add one to start selling.",
+      "emptyCashier": "Your shop has no products yet. Ask the owner to add some.",
+      "lowStock": "Low, {{count}} left",
+      "inCart": "{{count}} in cart",
+      "pricesExcludeVat": "Prices exclude VAT",
+      "offline": "You can keep selling. Sales are sent when the connection returns.",
+      "refreshFailed": "Could not load the latest products. Using data from {{time}}.",
+      "searchByName": "Search by name"
+    },
+    "bill": {
+      "open_one": "Cart, {{count}} item, {{total}}",
+      "open_other": "Cart, {{count}} items, {{total}}",
+      "cartPieces_one": "Cart, {{count}} item",
+      "cartPieces_other": "Cart, {{count}} items",
+      "pieces_one": "{{count}} item",
+      "pieces_other": "{{count}} items",
+      "emptyHint": "Tap a product or scan a barcode to start.",
+      "last": "Last bill {{number}}",
+      "added": "Added {{name}}, quantity {{quantity}}, total {{total}}",
+      "changed": "{{name}}, quantity {{quantity}}, total {{total}}",
+      "removed": "Removed {{name}}, total {{total}}",
+      "lineDiscountShort": "Off (฿)",
+      "addLineDiscount": "Discount: add one to {{name}}",
+      "editLineDiscount": "{{amount}} off, change the discount on {{name}}",
+      "overStock": "The system has {{count}} left",
+      "addBillDiscount": "Add bill discount",
+      "editBillDiscount": "{{value}}, change the bill discount",
+      "clearDiscount": "Clear",
+      "done": "Done",
+      "fixDiscount": "A discount is too large. Correct it before checkout.",
+      "chooseCustomer": "Choose customer",
+      "changeCustomer": "Change",
+      "changeCustomerNamed": "Change customer",
+      "customerPoints": "Customer · {{points}} points",
+      "usePoints": "Use points",
+      "useMaxPoints": "Use the maximum: {{points}} points ({{amount}} off)",
+      "pointsCut": "Up to {{max}} points. The bill must leave something to pay."
+    },
+    "customers": {
+      "search": "Search name or phone",
+      "typeMore": "Type at least 2 characters to search",
+      "none": "No customer matches “{{query}}”",
+      "failed": "Could not search customers",
+      "offlineList": "You are offline. These names and points were loaded earlier.",
+      "offlineNone": "You are offline and cannot search customers. You can sell without one, but the bill earns no points.",
+      "phoneEnding": "Phone ending in {{digits}}",
+      "points": "{{points}} points",
+      "back": "Back to search"
+    },
+    "pay": {
+      "title": "Take payment",
+      "back": "Back to the cart",
+      "record": "Record sale {{total}}",
+      "saving": "Recording the sale…",
+      "customer": "Customer: {{name}}",
+      "refused": "The sale was not recorded. The items are still in the cart.",
+      "refusedStock": "The sale was not recorded. Go back to the cart and change the quantity.",
+      "fewerPoints": "The chosen points can no longer be used",
+      "newTotal": "The total is now {{total}}. Go back to the cart to check it, and tell the customer before recording.",
+      "note": {
+        "QRCode": "This app does not make the QR code or check the payment. Let the customer scan your shop's QR code, and check that the money has arrived before you record the sale.",
+        "BankTransfer": "This app does not check transfers. Check that the money is in your shop's account before you record the sale.",
+        "card": "Take the card on your shop's card terminal first, then record the sale."
+      },
+      "received": "Cash received (฿), optional",
+      "quick": "Amount received",
+      "exact": "Exact",
+      "change": "Change",
+      "changeEstimate": "Change (estimate)",
+      "changeCorrect": "Correct change",
+      "short": "{{amount}} short. Correct the amount, or clear this field to continue.",
+      "screenOnly": "Only for working out the change. It is not saved with the bill.",
+      "priceChanged": "A price changed before the sale was recorded. The recorded total is {{recorded}}, not {{shown}}. Collect the recorded total, or ask the owner to cancel the bill.",
+      "noReceiptYet": "There is no bill number yet, so a receipt cannot be printed. Once the sale is sent, the owner can print it from Sales history.",
+      "taxInvoice": "Customer wants a tax invoice? This system does not issue one. Use the shop's own method."
+    },
+    "signOut": {
+      "title": "The cart is not empty",
+      "cart_one": "Signing out will clear {{count}} item from the cart",
+      "cart_other": "Signing out will clear {{count}} items from the cart",
+      "unanswered": "The result of the bill with points is not known yet. Go back and press “Try again” first, or ask the owner to check the sales history.",
+      "stay": "Keep selling",
+      "confirm": "Clear and sign out"
+    }
   },
   "orders": {
     "from": "From",
@@ -471,7 +648,7 @@
     },
     "time": "Time",
     "customer": "Customer",
-    "payment": "Payment",
+    "payment": "Payment method",
     "items": "Items",
     "item": "Item",
     "quantity": "Quantity",
@@ -485,10 +662,13 @@
     "view": "View details",
     "viewNamed": "View details of {{number}}",
     "cancelOrder": "Cancel bill",
-    "cancelNamed": "Cancel bill {{number}}",
     "cancelConfirm": "Cancel bill {{number}} of {{total}}? Its items go back into stock, and a cancelled bill cannot be restored.",
     "cancelled": "Bill {{number}} cancelled",
-    "lineDiscount": "{{amount}} off"
+    "lineDiscount": "{{amount}} off",
+    "showMonth": "Show the last 30 days",
+    "emptyStatus": "No bills with this status in this period",
+    "keepBill": "Keep the bill",
+    "noRefund": "This app does not refund the customer. Your shop has to return the money."
   },
   "payment": {
     "Cash": "Cash",
@@ -525,7 +705,6 @@
   },
   "offline": {
     "badge": "Offline",
-    "localResults": "Results from this device. Stock levels may be out of date.",
     "savedTitle": "Sale saved on this device",
     "savedMessage": "The server cannot be reached right now. This sale will be sent automatically when the connection returns.",
     "estimatedTotal": "Total (estimate)",
@@ -543,6 +722,12 @@
     "discard": "Discard",
     "discardTitle": "Discard sale",
     "discardConfirm": "This sale will not be recorded anywhere and cannot be recovered. Discard it?",
+    "askManager": "This sale has happened. Ask the owner or an administrator to check it.",
+    "differences": {
+      "title": "Bills whose amount differs from the sale",
+      "done": "Checked",
+      "doneNamed": "Bill {{number}} has been checked"
+    },
     "catalogSyncedAt": "Product data last updated {{time}}",
     "catalogNeverSynced": "This device has never downloaded the product list. Open the till once while online first.",
     "exportFile": "Export to a file",
@@ -581,6 +766,7 @@
   },
   "pwa": {
     "updateAvailable": "A new version is ready",
+    "updateAfterSale": "A new version is ready. Finish this sale first, then update.",
     "reload": "Update",
     "install": "Install app"
   },
@@ -624,9 +810,19 @@
     "note": "Completed bills only. Amounts by item and category are after line discounts, before bill discounts and points, so they may not add up to net sales.",
     "cost": "Cost",
     "grossProfit": "Gross profit",
-    "margin": "{{percent}}% of sales",
+    "margin": "{{percent}}% of pre-VAT sales with a cost",
     "profitNote": "Gross profit = sales without VAT and after every discount, less the cost of the goods when they were sold. The shop's other expenses are not taken off.",
-    "withoutCost": "Sales of {{amount}} in this period are in neither the cost nor the gross profit: they are of items whose cost was never entered (a cost of 0), or of bills made before costs were recorded."
+    "withoutCost": "Sales of {{amount}} in this period are in neither the cost nor the gross profit: they are of items whose cost was never entered (a cost of 0), or of bills made before costs were recorded.",
+    "incomplete": "Incomplete: leaves out {{amount}} of sales with no cost",
+    "noProfit": "Cannot be worked out: the items sold have no cost",
+    "costForNextSales": "A cost you enter now counts for the next sales only",
+    "beforeVat": "Sales before VAT",
+    "cancelledHint": "Not included in sales",
+    "how": "How these figures are worked out",
+    "cancelNote": "Cancelling a bill later lowers the figures of the day it was sold.",
+    "onlyNoCost": "Without a cost only",
+    "noneWithoutCost": "No item lacks a cost for all its sales in this period. Some items were partly sold before their cost was entered.",
+    "noneMissing": "Every item sold in this period has a cost"
   },
   "errors": {
     "customer_not_found": "The chosen customer was not found. Choose again.",
@@ -714,7 +910,10 @@
     "detail": "Detail for the administrator:"
   },
   "layout": {
-    "notSecure": "Opened over unencrypted HTTP: you must sign in again whenever the page reloads, and selling offline, notifications and installing as an app do not work. Ask the administrator to serve the app over HTTPS."
+    "notSecure": "Opened over unencrypted HTTP: you must sign in again whenever the page reloads, and selling offline, notifications and installing as an app do not work. Ask the administrator to serve the app over HTTPS.",
+    "offlineSelling": "Offline. You can keep selling; sales are sent when you are back online",
+    "offline": "Offline. Check the internet connection",
+    "backOnline": "Back online"
   },
   "announcements": {
     "label": "Announcements from your service provider",
@@ -724,5 +923,24 @@
       "Warning": "Warning",
       "Critical": "Critical"
     }
+  },
+  "filters": {
+    "open": "Filters",
+    "openCount": "Filters ({{number}})",
+    "clear": "Clear filters",
+    "apply": "Show results",
+    "more": "More",
+    "today": "Today",
+    "custom": "Custom",
+    "sortAz": "{{field}} A–Z",
+    "sortZa": "{{field}} Z–A",
+    "sortUp": "{{field}}, low to high",
+    "sortDown": "{{field}}, high to low",
+    "sortDefault": "Usual order"
+  },
+  "states": {
+    "offlineSeller": "This page needs the internet. You can still sell.",
+    "offline": "This page needs the internet. Check the connection and try again.",
+    "goToTill": "Go to the till"
   }
 }

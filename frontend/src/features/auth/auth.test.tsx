@@ -34,6 +34,7 @@ describe('signing in with a shop code', () => {
   it('sends what was typed and remembers it once it has worked', async () => {
     const login = vi.spyOn(authApi, 'login')
     renderApp('/auth/login', null)
+    await screen.findByRole('form', { name: t('auth.title') })
 
     type(t('auth.shopCode'), ' k7rm-4wxc ')
     type(t('auth.email'), 'owner@shop.test')
@@ -52,6 +53,7 @@ describe('signing in with a shop code', () => {
   it('does not remember a shop that was refused', async () => {
     vi.spyOn(authApi, 'login').mockRejectedValueOnce(answer(401, { code: 'sign_in_failed' }))
     renderApp('/auth/login', null)
+    await screen.findByRole('form', { name: t('auth.title') })
 
     type(t('auth.shopCode'), 'WRONG')
     type(t('auth.email'), 'owner@shop.test')
@@ -67,6 +69,7 @@ describe('signing in with a shop code', () => {
     localStorage.setItem(SAVED_SHOP, saved)
     const login = vi.spyOn(authApi, 'login')
     renderApp('/auth/login', null)
+    await screen.findByRole('form', { name: t('auth.title') })
 
     expect(screen.getByLabelText(t('auth.shopCode'))).toHaveValue(saved)
     type(t('auth.email'), 'owner@shop.test')
