@@ -16,7 +16,7 @@
 | Refresh token ใช้ครั้งเดียว | Token ที่รั่วมีอายุใช้งานสั้น | สองแท็บที่ refresh พร้อมกันพอดีอาจมีแท็บหนึ่งล้มเหลว |
 | ทุกบิลมี `clientOrderId` | ส่งซ้ำได้อย่างปลอดภัย เป็นฐานของการขายออฟไลน์ | Client ต้องสร้างและเก็บ id |
 | รายการสินค้าออฟไลน์เก็บใน IndexedDB ไม่ใช่ cache ของ service worker | แยกตามร้านได้ และค้นหาคำใหม่ตอนออฟไลน์ได้ | ต้องดูแลการ sync เอง |
-| บิลออฟไลน์ที่ server ปฏิเสธไม่ถูกส่งซ้ำอัตโนมัติ | การส่งซ้ำไม่ช่วยถ้าสต็อกไม่พอ ต้องให้คนตัดสินใจ | มีงานค้างให้คนจัดการ |
+| บิลออฟไลน์ที่ server ปฏิเสธไม่ถูกส่งซ้ำอัตโนมัติ | การส่งซ้ำไม่ช่วยถ้าสินค้าถูกลบไปแล้ว ต้องให้คนตัดสินใจ | มีงานค้างให้คนจัดการ |
 | การขายจาก POS บันทึกเป็น `Completed` ทันที | ลูกค้าจ่ายที่เคาน์เตอร์แล้ว | ยังไม่รองรับบิลค้างชำระ |
 | ลบลูกค้าเป็นการปิดการใช้งาน | บิลเก่ายังอ้างถึงลูกค้าได้ | ข้อมูลยังอยู่ในฐานข้อมูล |
 | Push ส่งผ่านคิวเบื้องหลัง | การขายไม่ต้องรอ push service | งานในคิวหายถ้า API หยุด |
@@ -85,7 +85,7 @@
 | --- | --- | --- |
 | Inventory | ทุกบทบาท (low-stock: Admin, Owner) | Admin, Owner |
 | Customers | ทุกบทบาท | สร้างและแต้ม: Admin, Owner, Cashier; แก้และลบ: Admin, Owner |
-| Orders | รายการ: Admin, Owner, Viewer; รายบิลและใบเสร็จ PDF: ทุกบทบาท | ขาย: Admin, Owner, Cashier; ยกเลิก: Admin, Owner |
+| Orders | รายการ: Admin, Owner, Viewer; รายบิลและใบเสร็จ PDF: ทุกบทบาท; บิลของตัวเองวันนี้: Admin, Owner, Cashier; บิลที่ทิ้ง: Admin, Owner | ขาย: Admin, Owner, Cashier; ยกเลิกและทิ้งบิลออฟไลน์: Admin, Owner |
 | Dashboard | Admin, Owner, Viewer | – |
 | Reports | Admin, Owner, Viewer (`.xlsx` ต้องมีความสามารถ `reports_export` ในแพ็กเกจ) | – |
 | Subscriptions | แพ็กเกจของร้านตัวเอง: ทุกบทบาท | – (แก้ที่ platform เท่านั้น) |
@@ -139,7 +139,7 @@
 | RefreshTokens | unique `TokenHash` | เก็บ SHA-256 ของ token, ลบตามผู้ใช้ |
 | InventoryItems | unique (`TenantId`, `Sku`), unique (`TenantId`, `Barcode`) | เงินใช้ `decimal(18,2)` |
 | Customers | unique (`TenantId`, `Email`) | `Email` เป็น null ได้ |
-| Orders | unique `OrderNumber`, unique (`TenantId`, `ClientOrderId`), index (`TenantId`, `CreatedAt`) | `CustomerId` เป็น null ได้ |
+| Orders | unique `OrderNumber`, unique (`TenantId`, `ClientOrderId`), index (`TenantId`, `CreatedAt`) | `CustomerId` เป็น null ได้; `CreatedAt` คือเวลาขาย และ `ReceivedAt` คือเวลาที่ได้รับบิลออฟไลน์ |
 | OrderItems | FK ไป Orders (ลบตาม) และ InventoryItems (ห้ามลบ) | |
 | LoyaltyTransactions | index (`TenantId`, `CustomerId`) | |
 | PushSubscriptions | unique `Endpoint` | หนึ่งแถวต่อเบราว์เซอร์ |
@@ -170,7 +170,7 @@
 | ขอบเขต | เฉพาะหน้า POS |
 | ที่เก็บ | IndexedDB ชื่อ `senic-pos`: `catalog` (ต่อร้าน), `orderQueue` (ต่อบิล) |
 | การ sync รายการสินค้า | เมื่อเปิดหน้า POS และเมื่อกลับมาออนไลน์ |
-| การส่งคิว | ตามลำดับเวลา, หยุดเมื่อติดต่อ server ไม่ได้, บิลที่ถูกปฏิเสธเปลี่ยนเป็น "ส่งไม่สำเร็จ" และไม่ส่งซ้ำอัตโนมัติ |
+| การส่งคิว | ตามลำดับเวลา พร้อมเวลา ผู้ขาย และราคาตอนขาย, หยุดเมื่อติดต่อ server ไม่ได้, บิลที่ถูกปฏิเสธเปลี่ยนเป็น "ส่งไม่สำเร็จ" และไม่ส่งซ้ำอัตโนมัติ |
 | การแยกร้าน | บิลในคิวถูกส่งเฉพาะเมื่อผู้ใช้ของร้านเดียวกัน login อยู่ |
 | Session | การติดต่อ server ไม่ได้ไม่ทำให้หลุด login; ตอนเปิดแอปใช้ข้อมูลผู้ใช้คนล่าสุดโดยไม่มี token |
 

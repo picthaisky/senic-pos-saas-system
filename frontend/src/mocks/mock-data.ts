@@ -8,17 +8,25 @@ import type {
   InventoryItem,
   ItemImportResult,
 } from '@/features/inventory/types'
-import type { CreateOrder, Order } from '@/features/pos/types'
+import type { DiscardedSale } from '@/features/orders/api'
+import type { CreateOrder, DiscardSale, Order, OrderRequest, OwnSales } from '@/features/pos/types'
 import type { SalesReport } from '@/features/reports/api'
 import { useAuthStore } from '@/stores/auth'
 import { DEFAULT_SHOP_SETTINGS, type ShopSettings } from '@/features/shop/api'
-import { billTotals, lineSubtotal, pointsDiscountOf, pointsFor } from '@/features/shop/pricing'
+import {
+  billTotals,
+  lineSubtotal,
+  maxDiscountOf,
+  pointsDiscountOf,
+  pointsFor,
+} from '@/features/shop/pricing'
 import type { Subscription } from '@/features/subscription/api'
 import type { Announcement } from '@/features/announcements/api'
 import type { MockResult, MockRoute } from './mock-api'
 
 // In-memory stand-in for the contract endpoints the backend does not serve yet
-// (docs/API_REFERENCE.md §3–6). Data resets on every page reload. It does not check roles.
+// (docs/API_REFERENCE.md §3–6). Data resets on every page reload. It does not check roles,
+// except that it leaves the cost out of the items it sends to a cashier.
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const round2 = (value: number) => Math.round(value * 100) / 100
@@ -196,23 +204,39 @@ function listResult<T>(
 /** Tests replace `current`. Starts like a shop that has saved nothing: no VAT, no points. */
 export const mockShopSettings: { current: ShopSettings } = { current: { ...DEFAULT_SHOP_SETTINGS } }
 
+const none = { orderCount: 0, netSales: 0, taxAmount: 0 }
+/** What the report says of bills that came late. Tests replace `current`. */
+export const mockLateSales: { current: NonNullable<SalesReport['late']> } = {
+  current: { orderCount: 0, netSales: 0, afterMonthEnd: none, cancelledAfterMonthEnd: none },
+}
+
+/** Refused offline bills that were thrown away, latest first. */
+export const mockDiscardedSales: { current: DiscardedSale[] } = { current: [] }
+
 const orders: Order[] = []
 const ordersByClientId = new Map<string, Order>()
 let orderSequence = 1
 
-/** Priced like the backend: by the shop's VAT mode, discounts before tax, points for a known customer. */
-function buildOrder(request: CreateOrder, createdAt: Date): Order {
+/**
+ * Priced like the backend: by the shop's VAT mode, discounts before tax, points for a known
+ * customer. A sale made offline keeps its time and prices.
+ */
+function buildOrder(request: CreateOrder, now: Date): Order {
+  const { offline } = request
+  const createdAt = offline ? new Date(offline.soldAt) : now
   const lines = request.items.map((line) => {
     const item = items.find((candidate) => candidate.id === line.inventoryItemId)!
+    const unitPrice = (offline && line.unitPrice) ?? item.price
     return {
       id: uuid(),
       inventoryItemId: item.id,
       itemName: item.name,
       quantity: line.quantity,
-      unitPrice: item.price,
+      unitPrice,
+      listPrice: unitPrice === item.price ? null : item.price,
       discount: line.discount,
       subtotal: lineSubtotal({
-        unitPrice: item.price,
+        unitPrice,
         quantity: line.quantity,
         discount: line.discount,
       }),
@@ -246,6 +270,9 @@ function buildOrder(request: CreateOrder, createdAt: Date): Order {
     paymentMethod: request.paymentMethod,
     createdAt: createdAt.toISOString(),
     completedAt: createdAt.toISOString(),
+    cancelReason: null,
+    receivedAt: offline ? now.toISOString() : null,
+    sentByName: offline ? (useAuthStore.getState().user?.name ?? null) : null,
     items: lines,
   }
 }
@@ -284,6 +311,14 @@ for (let daysAgo = 13; daysAgo >= 1; daysAgo--) {
 
 const includes = (value: string | null, search: string) =>
   !!value && value.toLowerCase().includes(search.toLowerCase())
+
+/** An item as the signed-in user gets it: a cashier without what it costs the shop. */
+function sentItem({ cost, ...item }: InventoryItem): InventoryItem {
+  return useAuthStore.getState().user?.role === 'Cashier' ? item : { ...item, cost }
+}
+
+/** Without the hyphens and spaces people type in a phone number. */
+const plainPhone = (value: string) => value.replace(/[- ]/g, '')
 
 const localDate = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -350,8 +385,15 @@ function salesReport(from: string, to: string): SalesReport {
       name: order.soldByName,
       orderCount: 0,
       netSales: 0,
+      discounts: 0,
+      discountedOrderCount: 0,
     }
     cashier.orderCount++
+    const given = round2(
+      order.discountAmount + order.items.reduce((sum, line) => sum + line.discount, 0),
+    )
+    cashier.discounts = round2((cashier.discounts ?? 0) + given)
+    if (given > 0) cashier.discountedOrderCount = (cashier.discountedOrderCount ?? 0) + 1
     cashier.netSales = round2(cashier.netSales + order.netAmount)
     byCashier.set(order.soldByName ?? '', cashier)
 
@@ -430,6 +472,7 @@ function salesReport(from: string, to: string): SalesReport {
     byCategory: [...byCategory.values()].sort((a, b) => b.amount - a.amount),
     byCashier: [...byCashier.values()].sort((a, b) => b.netSales - a.netSales),
     byPaymentMethod: [...byPayment.values()].sort((a, b) => b.netSales - a.netSales),
+    late: mockLateSales.current,
   }
 }
 
@@ -484,7 +527,7 @@ const users: ManagedUser[] = [
   },
 ]
 
-// A fixed history, newest first. The mock does not record new changes.
+// A fixed history, newest first. The mock does not record new changes. Tests may replace `current`.
 const auditLog: AuditEntry[] = [
   {
     // The provider made a link for the owner to set a new password, and it was used.
@@ -557,7 +600,10 @@ const auditLog: AuditEntry[] = [
     entityType: 'Order',
     entityId: 'o9',
     entityLabel: 'ORD-20261126-AB12CD34',
-    changes: { status: { old: 'Completed', new: 'Cancelled' } },
+    changes: {
+      status: { old: 'Completed', new: 'Cancelled' },
+      cancelReason: { old: null, new: 'คิดเงินผิด' },
+    },
   },
   {
     id: 'a3',
@@ -601,6 +647,8 @@ const auditLog: AuditEntry[] = [
   },
 ]
 
+export const mockAudit: { current: AuditEntry[] } = { current: auditLog }
+
 /** A refusal like the API's: the stable code the app translates, and the English detail. */
 const problem = (
   status: 400 | 409,
@@ -620,7 +668,7 @@ export const dataRoutes: MockRoute[] = [
     ({ query }) => {
       const page = Math.max(Number(query.page ?? 1), 1)
       const pageSize = Math.min(Math.max(Number(query.pageSize ?? 20), 1), 100)
-      const matching = auditLog.filter(
+      const matching = mockAudit.current.filter(
         (entry) => !query.entityType || entry.entityType === query.entityType,
       )
       const items = matching.slice((page - 1) * pageSize, page * pageSize)
@@ -692,10 +740,11 @@ export const dataRoutes: MockRoute[] = [
             includes(item.barcode, search)) &&
           (!query.category || item.category === query.category) &&
           (query.isActive === undefined || item.isActive === query.isActive) &&
-          (!query.lowStock || item.quantity <= item.minimumStock),
+          (!query.lowStock || item.quantity <= item.minimumStock) &&
+          (!query.negativeStock || item.quantity < 0),
       )
       return listResult(
-        result.map((item) => ({ ...item })).sort((a, b) => a.name.localeCompare(b.name, 'th')),
+        result.map(sentItem).sort((a, b) => a.name.localeCompare(b.name, 'th')),
         query,
         {
           name: (item) => item.name,
@@ -721,7 +770,7 @@ export const dataRoutes: MockRoute[] = [
     '/inventory/barcode/:barcode',
     ({ params }) => {
       const item = items.find((candidate) => candidate.barcode === params.barcode)
-      return item ? { status: 200, data: { ...item } } : notFound
+      return item ? { status: 200, data: sentItem(item) } : notFound
     },
   ],
   [
@@ -729,7 +778,7 @@ export const dataRoutes: MockRoute[] = [
     '/inventory/:id',
     ({ params }) => {
       const item = items.find((candidate) => candidate.id === params.id)
-      return item ? { status: 200, data: { ...item } } : notFound
+      return item ? { status: 200, data: sentItem(item) } : notFound
     },
   ],
   [
@@ -872,7 +921,7 @@ export const dataRoutes: MockRoute[] = [
               !search ||
               includes(customer.fullName, search) ||
               includes(customer.email, search) ||
-              includes(customer.phone, search),
+              includes(customer.phone && plainPhone(customer.phone), plainPhone(search) || search),
           )
           .map((customer) => ({ ...customer })),
         query,
@@ -970,20 +1019,48 @@ export const dataRoutes: MockRoute[] = [
     'POST',
     '/orders',
     ({ body }) => {
-      const request = body as CreateOrder
+      const request = body as OrderRequest
       const existing = ordersByClientId.get(request.clientOrderId)
       if (existing) return { status: 200, data: existing }
+      const expected = request.expectedNetAmount
 
       for (const line of request.items) {
         const item = items.find((candidate) => candidate.id === line.inventoryItemId)
-        if (!item) return notFound
-        if (line.quantity > item.quantity) {
+        if (!item) return { status: 404, data: { ...notFound.data, code: 'item_not_found' } }
+        if (expected !== undefined && !item.isActive) {
+          return problem(409, 'item_not_for_sale', `${item.name} is closed for sale.`, {
+            name: item.name,
+          })
+        }
+        // Sold offline: the goods are gone, whatever the stock says.
+        if (!request.offline && line.quantity > item.quantity) {
           return problem(
             409,
             'insufficient_stock',
             `Insufficient stock for ${item.name} (${item.quantity} left)`,
             { name: item.name, available: item.quantity },
           )
+        }
+      }
+
+      const { user } = useAuthStore.getState()
+      const percent = mockShopSettings.current.cashierMaxDiscountPercent
+      if (expected !== undefined && user?.role === 'Cashier') {
+        const gross = request.items.reduce(
+          (sum, line) =>
+            sum + line.quantity * items.find((item) => item.id === line.inventoryItemId)!.price,
+          0,
+        )
+        const max = maxDiscountOf(gross, percent)
+        const discount = round2(
+          request.discountAmount + request.items.reduce((sum, line) => sum + line.discount, 0),
+        )
+        if (discount > max) {
+          return problem(409, 'discount_over_limit', 'The discounts are over the limit.', {
+            discount,
+            percent,
+            max,
+          })
         }
       }
 
@@ -1006,6 +1083,17 @@ export const dataRoutes: MockRoute[] = [
       if (asked > 0 && order.totalAmount - order.discountAmount - order.pointsDiscount <= 0) {
         return problem(400, 'points_leave_nothing', 'The points must leave something to pay.')
       }
+      if (expected !== undefined && expected !== order.netAmount) {
+        const { netAmount, totalAmount, discountAmount, pointsDiscount, taxAmount } = order
+        return problem(409, 'sale_total_changed', `The bill now comes to ${netAmount}.`, {
+          expected,
+          netAmount,
+          totalAmount,
+          discountAmount,
+          pointsDiscount,
+          taxAmount,
+        })
+      }
       movePoints(order, 'Redeemed')
       movePoints(order, 'Earned')
       for (const line of request.items) {
@@ -1017,6 +1105,68 @@ export const dataRoutes: MockRoute[] = [
     },
   ],
 
+  [
+    'GET',
+    '/orders/mine',
+    () => {
+      const { user } = useAuthStore.getState()
+      const today = localDate(new Date())
+      const own = orders
+        .filter(
+          (order) =>
+            order.soldByName === user?.name && localDate(new Date(order.createdAt)) === today,
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      const completed = own.filter((order) => order.status === 'Completed')
+      const total = (list: Order[]) => round2(list.reduce((sum, order) => sum + order.netAmount, 0))
+      const data: OwnSales = {
+        date: today,
+        orderCount: completed.length,
+        netSales: total(completed),
+        cancelledCount: own.length - completed.length,
+        byPaymentMethod: [...new Set(completed.map((order) => order.paymentMethod))].map(
+          (paymentMethod) => {
+            const paid = completed.filter((order) => order.paymentMethod === paymentMethod)
+            return { paymentMethod, orderCount: paid.length, netSales: total(paid) }
+          },
+        ),
+        orders: own.slice(0, 100),
+      }
+      return { status: 200, data }
+    },
+  ],
+  [
+    'GET',
+    '/orders/discarded',
+    ({ query }) =>
+      listResult(mockDiscardedSales.current, query, { discardedAt: (sale) => sale.discardedAt }),
+  ],
+  [
+    'POST',
+    '/orders/discarded',
+    ({ body }) => {
+      const { soldByUserId: _, ...sale } = body as DiscardSale
+      const recorded = ordersByClientId.get(sale.clientOrderId)
+      if (recorded) {
+        return problem(409, 'sale_already_recorded', 'The bill is already recorded.', {
+          number: recorded.orderNumber,
+        })
+      }
+      let discarded = mockDiscardedSales.current.find(
+        (other) => other.clientOrderId === sale.clientOrderId,
+      )
+      if (!discarded) {
+        discarded = {
+          ...sale,
+          discardedAt: new Date().toISOString(),
+          discardedByName: useAuthStore.getState().user?.name ?? null,
+          soldByName: null,
+        }
+        mockDiscardedSales.current = [discarded, ...mockDiscardedSales.current]
+      }
+      return { status: 200, data: discarded }
+    },
+  ],
   [
     'GET',
     '/orders',
@@ -1050,12 +1200,13 @@ export const dataRoutes: MockRoute[] = [
   [
     'POST',
     '/orders/:id/cancel',
-    ({ params }) => {
+    ({ params, body }) => {
       const order = orders.find((candidate) => candidate.id === params.id)
       if (!order) return notFound
       // Like the API: cancelling twice does not put the stock back twice.
       if (order.status !== 'Cancelled') {
         order.status = 'Cancelled'
+        order.cancelReason = (body as { reason?: string } | undefined)?.reason?.trim() || null
         movePoints(order, 'Returned')
         movePoints(order, 'Reversed')
         for (const line of order.items) {
@@ -1151,6 +1302,7 @@ export const dataRoutes: MockRoute[] = [
         orderCount,
         averageOrderValue: orderCount ? round2(totalSales / orderCount) : 0,
         lowStockCount: items.filter((item) => item.quantity <= item.minimumStock).length,
+        negativeStockCount: items.filter((item) => item.quantity < 0).length,
         salesByDay: [...byDay].map(([date, value]) => ({ date, ...value })),
         topItems: [...byItem]
           .map(([inventoryItemId, value]) => ({ inventoryItemId, ...value }))

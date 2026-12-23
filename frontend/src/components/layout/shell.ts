@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { useLocation } from 'react-router'
 import { create } from 'zustand'
 import { mayOpen, NAV_ITEMS, type NavItem } from '@/app/navigation'
@@ -7,9 +7,21 @@ import { useAuthStore, type User } from '@/stores/auth'
 /** Pages that show the user menu and the status chips themselves (the till, to save height). */
 const usePageActions = create<{ count: number }>(() => ({ count: 0 }))
 
-/** Whether the page on screen carries the shell's actions, so that the top bar can be left out. */
+const pageHasActions = () => usePageActions.getState().count > 0
+
+/**
+ * Whether the page on screen carries the shell's actions, so that the top bar can be left out.
+ * Read again in a layout effect: when the app opens at the till, shell and page come on screen
+ * together, and `usePageActions(...)` would hear of the page only after the first paint.
+ */
 export function usePageHasActions(): boolean {
-  return usePageActions((state) => state.count > 0)
+  const [has, setHas] = useState(pageHasActions)
+  useLayoutEffect(() => {
+    const read = () => setHas(pageHasActions())
+    read()
+    return usePageActions.subscribe(read)
+  }, [])
+  return has
 }
 
 /** Called by the component a page renders for that. Before paint: the top bar never flashes. */

@@ -33,26 +33,33 @@ public class InventoryController : TenantControllerBase
 
     /// <summary>
     /// Sets the item's picture from a JPEG, PNG or WebP file (form field "file", at most 2 MB)
-    /// and answers with the item; its <c>imageUrl</c> is the new picture's address.
+    /// and answers with the item; its <c>imageUrl</c> is the new picture's address. The form field
+    /// "small" may hold the same picture made small for lists (at most 256 kB).
     /// </summary>
     [HttpPost("{id:guid}/image")]
     [Authorize(Roles = Roles.Managers)]
-    [RequestSizeLimit(ItemImageService.MaxBytes + 64 * 1024)]
+    [RequestSizeLimit(ItemImageService.MaxBytes + ItemImageService.MaxSmallBytes + 64 * 1024)]
     [ProducesResponseType(typeof(InventoryItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<InventoryItemDto>> SetImage(Guid id, IFormFile? file, CancellationToken cancellationToken)
+    public async Task<ActionResult<InventoryItemDto>> SetImage(Guid id, IFormFile? file, IFormFile? small, CancellationToken cancellationToken)
     {
         if (file == null || file.Length == 0)
             return this.CodedProblem(StatusCodes.Status400BadRequest, ErrorCodes.ImageType, "The picture must be a JPEG, PNG or WebP file.");
-        if (file.Length > ItemImageService.MaxBytes)
-            return this.CodedProblem(StatusCodes.Status400BadRequest, ErrorCodes.ImageTooLarge, "The picture is too large.", ("megabytes", (object?)(ItemImageService.MaxBytes / 1024 / 1024)));
 
-        using var buffer = new MemoryStream((int)file.Length);
-        await file.CopyToAsync(buffer, cancellationToken);
-        if (!await _imageService.SetAsync(TenantId, id, buffer.ToArray(), cancellationToken))
+        // The size and type of both are checked by the service; the request limit above keeps
+        // what is read into memory small.
+        var smallBytes = small == null ? null : await BytesOfAsync(small, cancellationToken);
+        if (!await _imageService.SetAsync(TenantId, id, await BytesOfAsync(file, cancellationToken), smallBytes, cancellationToken))
             return NotFound();
         return Ok(await _inventoryService.GetInventoryItemByIdAsync(id, cancellationToken));
+    }
+
+    private static async Task<byte[]> BytesOfAsync(IFormFile file, CancellationToken cancellationToken)
+    {
+        using var buffer = new MemoryStream((int)file.Length);
+        await file.CopyToAsync(buffer, cancellationToken);
+        return buffer.ToArray();
     }
 
     /// <summary>Removes the item's picture.</summary>
@@ -108,13 +115,14 @@ public class InventoryController : TenantControllerBase
         [FromQuery] string? category,
         [FromQuery] bool? isActive,
         [FromQuery] bool lowStock = false,
+        [FromQuery] bool negativeStock = false,
         [FromQuery] int? page = null,
         [FromQuery] int pageSize = PageRequest.DefaultPageSize,
         [FromQuery] string? sort = null,
         CancellationToken cancellationToken = default)
     {
         if (page == null)
-            return Ok(await _inventoryService.SearchInventoryItemsAsync(TenantId, search, category, isActive, lowStock, cancellationToken));
+            return Ok(await _inventoryService.SearchInventoryItemsAsync(TenantId, search, category, isActive, lowStock, negativeStock, cancellationToken));
 
         if (!SortSpec.TryParse(sort, SortFields.Inventory, out var order))
             return ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
@@ -122,7 +130,7 @@ public class InventoryController : TenantControllerBase
                 ["sort"] = [$"Unknown sort field. Use one of: {string.Join(", ", SortFields.Inventory)}; prefix with '-' for descending."]
             }));
 
-        return Ok(await _inventoryService.SearchInventoryItemsPageAsync(TenantId, search, category, isActive, lowStock, order, page.Value, pageSize, cancellationToken));
+        return Ok(await _inventoryService.SearchInventoryItemsPageAsync(TenantId, search, category, isActive, lowStock, negativeStock, order, page.Value, pageSize, cancellationToken));
     }
 
     /// <summary>The categories in use, for filters and suggestions.</summary>
@@ -192,6 +200,7 @@ public class InventoryController : TenantControllerBase
     [HttpPut("{id:guid}")]
     [Authorize(Roles = Roles.Managers)]
     [ProducesResponseType(typeof(InventoryItemDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<InventoryItemDto>> UpdateItem(Guid id, [FromBody] UpdateInventoryItemDto dto, CancellationToken cancellationToken)
     {

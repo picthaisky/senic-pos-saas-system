@@ -11,6 +11,9 @@ import { type CatalogSnapshot, offlineDb, type QueuedOrder } from './db'
 // once and without a connection. It is downloaded again when it is over ten minutes old, when
 // the connection returns, after waiting sales were sent, and after a sale was turned down. In
 // between, every sale made here lowers its stock.
+//
+// It never holds what an item costs the shop. The server does not send that to a cashier, but
+// the copy is shared by everybody who uses the device, and an owner may have downloaded it.
 
 /** The copy is downloaded again when it is older than this. */
 export const CATALOG_MAX_AGE_MS = 10 * 60_000
@@ -35,6 +38,16 @@ export const useCatalog = create<CatalogState>(() => ({
 
 const tenantId = () => useAuthStore.getState().user?.tenantId
 
+function withoutCost(snapshot: CatalogSnapshot): CatalogSnapshot {
+  if (!snapshot.items.some((item) => 'cost' in item)) return snapshot
+  const items = snapshot.items.map((item) => {
+    const kept = { ...item }
+    delete kept.cost
+    return kept
+  })
+  return { ...snapshot, items }
+}
+
 function show(tenant: string, snapshot: CatalogSnapshot | undefined) {
   if (tenant !== tenantId()) return
   useCatalog.setState({
@@ -49,7 +62,10 @@ export async function loadCatalog({ again = false } = {}): Promise<CatalogState>
   const tenant = tenantId()
   if (tenant && (again || useCatalog.getState().tenantId !== tenant)) {
     // Without storage on this device, what was downloaded since the page opened has to do.
-    show(tenant, await offlineDb.getCatalog(tenant).catch(() => inMemory(tenant)))
+    const kept = await offlineDb.getCatalog(tenant).catch(() => inMemory(tenant))
+    show(tenant, kept && withoutCost(kept))
+    // Written by a version from before costs were left out.
+    if (kept && withoutCost(kept) !== kept) await change(tenant, (snapshot) => snapshot)
   }
   return useCatalog.getState()
 }
@@ -64,9 +80,13 @@ async function change(
   tenant: string,
   next: (snapshot: CatalogSnapshot | undefined) => CatalogSnapshot | undefined,
 ) {
+  const kept: typeof next = (before) => {
+    const after = next(before)
+    return after && withoutCost(after)
+  }
   const snapshot = await offlineDb
-    .changeCatalog(tenant, next)
-    .catch(() => next(inMemory(tenant)) ?? inMemory(tenant))
+    .changeCatalog(tenant, kept)
+    .catch(() => kept(inMemory(tenant)) ?? inMemory(tenant))
   show(tenant, snapshot)
 }
 

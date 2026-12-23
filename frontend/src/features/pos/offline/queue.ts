@@ -4,9 +4,11 @@ import { INVENTORY_KEY } from '@/features/inventory/api'
 import { errorMessage, getProblem, getStatus, isNetworkError, isSaleNotTaken } from '@/lib/api'
 import { queryClient } from '@/lib/query-client'
 import { useAuthStore } from '@/stores/auth'
+import type { VatSettings } from '@/features/shop/pricing'
 import { useNetworkStore } from '@/stores/network'
 import { markCartQueued, unmarkCart } from '../cart-session'
-import type { CreateOrder, Order } from '../types'
+import { ordersApi } from '../api'
+import type { CreateOrder, Order, OrderRequest } from '../types'
 import { deductLocalStock, syncCatalog } from './catalog'
 import { offlineDb, type QueuedOrder } from './db'
 import { loadDifferences, noteDifference } from './differences'
@@ -67,39 +69,84 @@ export type SaleResult =
   | { kind: 'unanswered' }
 
 /**
+ * The bill as the server needs it when the customer is gone: with when and by whom it was sold,
+ * for which prices, and what was paid. The server records that, whatever has changed since.
+ */
+function asSold(
+  request: CreateOrder,
+  summary: QueuedOrder['summary'],
+  facts: { soldAt: string; soldByUserId: string | null; vat: VatSettings | null },
+): CreateOrder {
+  return {
+    ...request,
+    offline: {
+      soldAt: facts.soldAt,
+      soldByUserId: facts.soldByUserId,
+      vatMode: facts.vat?.vatMode ?? null,
+      vatRatePercent: facts.vat?.vatRatePercent ?? null,
+      netAmount: summary.total,
+    },
+    // The lines of the summary are those of the bill, in the same order.
+    items: request.items.map((item, index) => {
+      const sold = summary.lines[index]
+      return summary.lines.length === request.items.length
+        ? { ...item, unitPrice: sold.unitPrice }
+        : item
+    }),
+  }
+}
+
+/**
+ * What is sent for a waiting sale. One kept by an older version says what it knows; who sold it
+ * and how the shop charged VAT it does not, and the server is told so instead of a guess.
+ */
+const waitingRequest = ({ request, summary, createdAt }: QueuedOrder): CreateOrder =>
+  request.offline
+    ? request
+    : asSold(request, summary, { soldAt: createdAt, soldByUserId: null, vat: null })
+
+/**
  * Records a sale: on this device first, then on the server. Without an answer that settles it
  * the sale stays on the device and is sent again later. Rejects only when the server refused the
  * sale (e.g. not enough stock), or certainly did not take one that cannot be queued.
  *
  * A bill that spends points is never queued: only the server knows the balance, and it could
  * refuse the bill after the customer has left. `retry` says that such a bill was sent before.
+ *
+ * While the cashier waits for the answer the server is also told what they saw, so that it does
+ * not record another amount. What is written to the device never has that: a bill sent later was
+ * paid, and must not be refused because a price has changed since.
  */
 export async function submitSale(
   request: CreateOrder,
   summary: QueuedOrder['summary'],
-  { retry = false } = {},
+  { retry = false, vat = null }: { retry?: boolean; vat?: VatSettings | null } = {},
 ): Promise<SaleResult> {
-  const tenant = tenantId()
+  const { user } = useAuthStore.getState()
+  const tenant = user?.tenantId
   if (!tenant) throw new Error('Cannot record a sale without a signed-in user')
   const { online } = useNetworkStore.getState()
   const { clientOrderId } = request
 
+  const atTheCounter: OrderRequest = { ...request, expectedNetAmount: summary.total }
+  const createdAt = new Date().toISOString()
   const queued: QueuedOrder = {
     clientOrderId,
     tenantId: tenant,
-    request,
+    request: asSold(request, summary, { soldAt: createdAt, soldByUserId: user.id, vat }),
     summary,
-    createdAt: new Date().toISOString(),
+    createdAt,
     status: 'pending',
   }
 
   atTheTill.add(clientOrderId)
   try {
     const usesPoints = (request.pointsRedeemed ?? 0) > 0
-    if (usesPoints || !(await putInQueue(queued))) return await sendUnqueued(request, online, retry)
+    if (usesPoints || !(await putInQueue(queued)))
+      return await sendUnqueued(atTheCounter, online, retry)
 
     if (online) {
-      const answer = await sendBill(request, {
+      const answer = await sendBill(atTheCounter, {
         settle: async (answer) => {
           if (answer.kind === 'recorded') await offlineDb.deleteOrder(clientOrderId)
           if (answer.kind === 'refused') {
@@ -108,7 +155,11 @@ export async function submitSale(
             await offlineDb.deleteOrder(clientOrderId)
           }
         },
-        settleLate: (answer) => settleWaitingLate(queued, answer),
+        // The customer has left with what they paid for. A "no" was the answer to a sale at the
+        // counter, and that is not the question any more: the bill stays waiting, and is sent as
+        // one that was sold.
+        settleLate: (answer) =>
+          settleWaitingLate(queued, answer.kind === 'refused' ? { kind: 'open' } : answer),
       })
       if (answer.kind === 'refused') throw answer.error
       if (answer.kind === 'recorded') {
@@ -138,7 +189,7 @@ async function putInQueue(queued: QueuedOrder): Promise<boolean> {
 }
 
 async function sendUnqueued(
-  request: CreateOrder,
+  request: OrderRequest,
   online: boolean,
   retry: boolean,
 ): Promise<SaleResult> {
@@ -235,7 +286,7 @@ export async function syncQueue(): Promise<SyncReport> {
     for (const queued of pending) {
       // Someone of another shop has signed in meanwhile: these are not theirs to send.
       if (tenantId() !== tenant) break
-      const answer = await sendBill(queued.request, {
+      const answer = await sendBill(waitingRequest(queued), {
         // Another tab may have sent it while this one waited for its turn.
         wanted: async () =>
           (await offlineDb.getOrder(queued.clientOrderId))?.status === 'pending' &&
@@ -272,8 +323,37 @@ export async function retryOrder(queued: QueuedOrder): Promise<SyncReport> {
   return syncQueue()
 }
 
-/** Removes an order for good. The sale is then not recorded anywhere. */
-export async function discardOrder(clientOrderId: string): Promise<void> {
+/**
+ * Throws a refused sale away: written down on the server first, with the reason, and only then
+ * removed from this device. Rejects when the server did not write it down; the sale is then
+ * still here. Answers with the number of the bill when the sale turns out to be recorded.
+ */
+export async function discardOrder(queued: QueuedOrder, reason: string): Promise<string | null> {
+  const { request, summary, clientOrderId } = queued
+  let recordedAs: string | null = null
+  try {
+    await ordersApi.discard({
+      clientOrderId,
+      soldAt: request.offline?.soldAt ?? queued.createdAt,
+      soldByUserId: request.offline?.soldByUserId ?? null,
+      paymentMethod: request.paymentMethod,
+      discountAmount: request.discountAmount,
+      total: summary.total,
+      items: summary.lines.map((line, index) => ({
+        ...line,
+        discount: request.items[index]?.discount ?? 0,
+      })),
+      refusalCode: queued.errorCode ?? null,
+      reason,
+    })
+  } catch (error) {
+    const problem = getProblem(error)
+    if (problem?.code !== 'sale_already_recorded') throw error
+    recordedAs = String(problem.params?.number ?? '')
+  }
   await offlineDb.deleteOrder(clientOrderId)
   await loadQueue()
+  void queryClient.invalidateQueries({ queryKey: ['audit'] })
+  void queryClient.invalidateQueries({ queryKey: ['orders'] })
+  return recordedAs
 }

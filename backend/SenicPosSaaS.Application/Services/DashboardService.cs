@@ -31,6 +31,7 @@ public class DashboardService : IDashboardService
         var byDay = await SalesDays.ByDayAsync(_reports, tenantId, fromUtc, toUtc, timeZone, cancellationToken);
         var byItem = await _reports.ByItemAsync(tenantId, fromUtc, toUtc, cancellationToken);
         var lowStock = await _inventory.GetLowStockItemsAsync(tenantId, cancellationToken);
+        var negativeStock = await _inventory.CountAsync(i => i.TenantId == tenantId && i.Quantity < 0, cancellationToken);
 
         var salesByDay = new List<DailySalesDto>();
         for (var day = from; day <= to; day = day.AddDays(1))
@@ -50,6 +51,7 @@ public class DashboardService : IDashboardService
             OrderCount = totals.OrderCount,
             AverageOrderValue = totals.OrderCount == 0 ? 0 : OrderPricing.Round(totals.NetSales / totals.OrderCount),
             LowStockCount = lowStock.Count(),
+            NegativeStockCount = negativeStock,
             SalesByDay = salesByDay,
             TopItems = byItem
                 .OrderByDescending(i => i.Amount).ThenBy(i => i.Name)

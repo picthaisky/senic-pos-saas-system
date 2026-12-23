@@ -16,7 +16,8 @@ import { LoadProblem } from '@/features/reports/shared/LoadProblem'
 import { Skeleton } from '@/features/reports/shared/Skeleton'
 import i18n from '@/i18n'
 import { cn } from '@/lib/cn'
-import { formatDateTime, formatNumber } from '@/lib/format'
+import { formatCurrency, formatDateTime, formatNumber } from '@/lib/format'
+import { refusalName } from '@/features/pos/offline/refusal-name'
 import {
   AUDIT_ENTITY_TYPES,
   type AuditEntityType,
@@ -86,11 +87,22 @@ function formatPlanValue(field: string, value: string): string | undefined {
 
 function formatValue(entityType: AuditEntityType, field: string, value: AuditValue): string {
   if (value === null || value === '') return '–'
+  if (Array.isArray(value)) {
+    return value
+      .map((line) => `${line.name} × ${line.quantity} (${formatCurrency(line.unitPrice)})`)
+      .join(', ')
+  }
   if (typeof value === 'boolean') return i18n.t(value ? 'audit.yes' : 'audit.no')
   if (typeof value === 'number') return formatNumber(value)
   if (entityType === 'TenantEntitlement') {
     const plan = formatPlanValue(field, value)
     if (plan !== undefined) return plan
+  }
+  if (entityType === 'OfflineSale') {
+    if (field === 'paymentMethod') return translated(`payment.${value}`, value)
+    if (field === 'refusalCode') return refusalName(value)
+    // Words of a person, which may happen to be those of a status.
+    if (field === 'reason' || field === 'soldBy') return value
   }
   if (ISO_TIME.test(value)) return formatDateTime(value)
   // Enum values such as a role or a bill status.
@@ -98,6 +110,19 @@ function formatValue(entityType: AuditEntityType, field: string, value: AuditVal
 }
 
 function Changes({ entry }: { entry: AuditEntry }) {
+  // A bill that was thrown away is nowhere else: all that is known of it is shown.
+  if (entry.entityType === 'OfflineSale') {
+    return (
+      <ul className="flex flex-col gap-0.5">
+        {Object.entries(entry.changes).map(([field, change]) => (
+          <li key={field} className="[overflow-wrap:anywhere]">
+            <span className="text-muted">{fieldName(entry.entityType, field)}</span>{' '}
+            {formatValue(entry.entityType, field, change.old ?? change.new)}
+          </li>
+        ))}
+      </ul>
+    )
+  }
   // For a new or deleted record the name says it all; the field list would only be noise.
   // Except a recovery link or a support session: why it was asked for is what the shop needs to know.
   if (

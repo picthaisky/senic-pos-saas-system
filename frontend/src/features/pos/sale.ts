@@ -1,5 +1,7 @@
+import { SHOP_SETTINGS_KEY } from '@/features/shop/api'
 import i18n from '@/i18n'
 import { errorMessage, getProblem, isNetworkError, messageForCode } from '@/lib/api'
+import { queryClient } from '@/lib/query-client'
 import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/stores/toast'
 import { markCartUnanswered, unmarkCart, updateLinesFromDevice } from './cart-session'
@@ -59,10 +61,13 @@ async function send(bill: Bill, from: TillPhase) {
 
   let result: SaleResult
   try {
-    result = await submitSale(bill.request, bill.summary, { retry: from === 'unanswered' })
+    result = await submitSale(bill.request, bill.summary, {
+      retry: from === 'unanswered',
+      vat: bill.vat,
+    })
   } catch (error) {
     // Signed out meanwhile, or a late answer has already settled it.
-    if (isCurrent(clientOrderId)) refuse(clientOrderId, error, from)
+    if (isCurrent(clientOrderId)) refuse(bill, error, from)
     return
   }
   if (!isCurrent(clientOrderId)) return
@@ -109,8 +114,12 @@ function recorded(bill: Bill, order: Order, late: boolean) {
   })
 }
 
-function refuse(clientOrderId: string, error: unknown, from: TillPhase) {
-  unmarkCart(clientOrderId)
+/** On a bad connection the cashier is not kept waiting longer for the new prices. */
+const RELOAD_LIMIT_MS = 8_000
+let reloads = 0
+
+function refuse({ request }: Bill, error: unknown, from: TillPhase) {
+  unmarkCart(request.clientOrderId)
   useCartStore.getState().setLocked(false)
   const problem = getProblem(error)
   useTillStore.setState({
@@ -122,11 +131,23 @@ function refuse(clientOrderId: string, error: unknown, from: TillPhase) {
       code: problem?.code,
       params: problem?.params,
       message: isNetworkError(error) ? '' : errorMessage(error, ''),
+      request,
     },
+    reloading: true,
   })
-  // The server knows something this device does not: a price, a stock, a removed item.
+  // The server knows something this device does not: a price, a stock, a removed item, how the
+  // shop charges VAT, what a point is worth, or how much discount a cashier may give.
   const refusedAt = Date.now()
-  void syncCatalog({ fresh: true }).then(() => updateLinesFromDevice(refusedAt))
+  const reload = ++reloads
+  const loaded = Promise.all([
+    syncCatalog({ fresh: true }).then(() => updateLinesFromDevice(refusedAt)),
+    ['sale_total_changed', 'discount_over_limit'].includes(problem?.code ?? '') &&
+      queryClient.invalidateQueries({ queryKey: SHOP_SETTINGS_KEY }),
+  ])
+  const limit = new Promise((done) => setTimeout(done, RELOAD_LIMIT_MS))
+  void Promise.race([loaded, limit]).then(() => {
+    if (reload === reloads) useTillStore.setState({ reloading: false })
+  })
 }
 
 /** Why the last attempt was turned down, in the current language. */
@@ -155,7 +176,7 @@ onLaterAnswer((clientOrderId, answer) => {
     if (hasNoCopy) {
       // While it is being sent once more, that attempt has the last word.
       if (answer.kind === 'refused' && phase === 'unanswered') {
-        refuse(clientOrderId, answer.error, phase)
+        refuse(bill, answer.error, phase)
       }
       return
     }

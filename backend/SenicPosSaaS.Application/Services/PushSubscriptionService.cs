@@ -107,9 +107,14 @@ public class PushSubscriptionService : IPushSubscriptionService
     /// </summary>
     private static string LowStockPayload(LowStockEvent item, string language)
     {
-        var (title, body) = language == "en"
-            ? ("Low stock", $"{item.Name}: {item.Quantity} left (reorder point {item.MinimumStock})")
-            : ("สินค้าใกล้หมด", $"{item.Name} เหลือ {item.Quantity} (จุดสั่งซื้อ {item.MinimumStock})");
+        // Below 0 there is not "-2 left": more was sold offline than the system knew of.
+        var (title, body) = (language == "en", item.Quantity < 0) switch
+        {
+            (true, true) => ("Stock below zero", $"{item.Name}: {item.Quantity}, please count it"),
+            (false, true) => ("สต็อกติดลบ ต้องนับของ", $"{item.Name} ติดลบ {-item.Quantity}"),
+            (true, false) => ("Low stock", $"{item.Name}: {item.Quantity} left (reorder point {item.MinimumStock})"),
+            (false, false) => ("สินค้าใกล้หมด", $"{item.Name} เหลือ {item.Quantity} (จุดสั่งซื้อ {item.MinimumStock})")
+        };
 
         return JsonSerializer.Serialize(new
         {

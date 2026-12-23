@@ -74,6 +74,17 @@ public class OrderPricingTests
     }
 
     [Theory]
+    [InlineData(1000, 10, 100)]
+    [InlineData(99.95, 10, 10)]   // 9.995, half a satang up
+    [InlineData(33.33, 12.5, 4.17)]
+    [InlineData(1000, 0, 0)]
+    [InlineData(1000, 100, 1000)]
+    public void TheDiscountLimit_IsAPercentageOfTheGoodsAtFullPrice(decimal goods, decimal percent, decimal most)
+    {
+        OrderPricing.MaxDiscount(goods, percent).Should().Be(most);
+    }
+
+    [Theory]
     [InlineData(199, 25, 7)]
     [InlineData(200, 25, 8)]
     [InlineData(24.99, 25, 0)]

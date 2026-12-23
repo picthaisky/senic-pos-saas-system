@@ -70,15 +70,27 @@ public class TenantBackfillPostgresTests : IAsyncLifetime
                     Id = Guid.NewGuid(), TenantId = cancelled, TenantName = "  ", Plan = SubscriptionPlan.Enterprise, Status = SubscriptionStatus.Cancelled,
                     StartDate = firstSeen, EndDate = endDate, MonthlyFee = 1499, CreatedAt = firstSeen
                 });
-            before.ShopSettings.AddRange(
-                new ShopSettings { Id = Guid.NewGuid(), TenantId = subscribed, ShopName = "Name on receipts", TaxId = "0105556000011", Phone = "021234567", Address = "1 Road", CreatedAt = firstSeen },
-                new ShopSettings { Id = Guid.NewGuid(), TenantId = settingsOnly, ShopName = "Corner Shop", CreatedAt = firstSeen });
             before.InventoryItems.Add(new InventoryItem { Id = Guid.NewGuid(), TenantId = itemsOnly, Sku = "A", Name = "Item", CreatedAt = firstSeen });
             await before.SaveChangesAsync();
+            // Written by hand: the entity has columns by now that this old database does not.
+            foreach (var (tenant, name, taxId, phone, address) in new (Guid, string, string?, string?, string?)[]
+            {
+                (subscribed, "Name on receipts", "0105556000011", "021234567", "1 Road"),
+                (settingsOnly, "Corner Shop", null, null, null)
+            })
+                await before.Database.ExecuteSqlAsync(
+                    $"""
+                    INSERT INTO "ShopSettings" ("Id", "TenantId", "ShopName", "TaxId", "Phone", "Address", "VatMode", "VatRatePercent", "BahtPerPoint", "PointValueBaht", "CreatedAt")
+                    VALUES ({Guid.NewGuid()}, {tenant}, {name}, {taxId}, {phone}, {address}, 0, 7, 0, 0, {firstSeen})
+                    """);
         }
 
         await using var db = NewContext();
         await db.Database.MigrateAsync();
+
+        // Shops that saved their settings before these existed: nothing is limited, nothing hidden.
+        (await db.ShopSettings.Select(s => new { s.CashierMaxDiscountPercent, s.CashierSeesOwnSales }).ToListAsync())
+            .Should().HaveCount(2).And.OnlyContain(s => s.CashierMaxDiscountPercent == 100 && s.CashierSeesOwnSales);
 
         var tenants = await db.Tenants.ToDictionaryAsync(t => t.Id);
         tenants.Keys.Should().BeEquivalentTo(new[] { subscribed, settingsOnly, usersOnly, itemsOnly, cancelled });

@@ -37,6 +37,7 @@ Dev server ส่งต่อ `/api` และ `/hubs` ไปที่ backend �
 ถ้าเกิน ให้ลดขนาดก่อน ไม่ใช่เพิ่มงบ
 
 - `en.json` เป็นไฟล์แยกที่โหลดเมื่อเลือกภาษาอังกฤษ ส่วน `th.json` อยู่ในไฟล์เริ่มต้น
+- คำไทยของหน้าสินค้า ผู้ใช้ และตั้งค่าร้าน (หมวด `import`, `users`, `settings`) อยู่ใน `th-office.json` โหลดพร้อมหน้านั้นผ่าน `office()` ใน `src/app/router.tsx` หน้าอื่นห้ามใช้คำในหมวดเหล่านี้
 - กราฟยอดขาย (`features/dashboard/components/SalesChart.tsx`) เขียนด้วย HTML และ CSS ไม่ใช้ library
 - Tailwind อ่านเฉพาะโค้ดของแอป ไม่อ่าน test และ mock (ดู `@source` ใน `src/styles/index.css`)
 
@@ -68,7 +69,10 @@ Dev server ส่งต่อ `/api` และ `/hubs` ไปที่ backend �
   (IndexedDB) ตอนออฟไลน์การค้นหาและสแกนบาร์โค้ดจะใช้ข้อมูลชุดนี้ จำนวนคงเหลือจึงอาจไม่เป็นปัจจุบัน
 - **บิลที่ขายตอนออฟไลน์**: ถูกเก็บเป็นคิวในเครื่อง และส่งให้อัตโนมัติเมื่อกลับมาออนไลน์ ดูคิวได้จากปุ่มบนแถบด้านบน
   แต่ละบิลมี `clientOrderId` เซิร์ฟเวอร์จึงไม่บันทึกซ้ำแม้ส่งหลายครั้ง
-- **บิลที่เซิร์ฟเวอร์ไม่รับ** (เช่น สต็อกจริงไม่พอ): ค้างในคิวพร้อมเหตุผล ต้องมีคนกดลองใหม่หรือทิ้งรายการเอง
+- **สิ่งที่ส่งไปกับบิล**: เวลาขาย ผู้ขาย การตั้งค่า VAT ยอดที่ลูกค้าจ่าย และราคาตอนขาย (`offline`, `items[].unitPrice`)
+  server บันทึกตามนั้นแม้สต็อกติดลบหรือราคาเปลี่ยนแล้ว สองช่องนี้ไม่บังคับ รูปแบบของคิวถูกตรึงไว้ ดูคำอธิบายใน `offline/db.ts`
+- **บิลที่เซิร์ฟเวอร์ไม่รับ** (เช่น สินค้าถูกลบ): ค้างในคิวพร้อมเหตุผล ต้องมีคนกดลองใหม่ หรือให้ Admin/Owner ทิ้งพร้อมเหตุผล
+  การทิ้งต้องออนไลน์ เพราะ server ต้องบันทึกก่อนเครื่องจึงลบ
   ระบบไม่ส่งซ้ำให้อัตโนมัติ
 - **การ login**: ถ้าเปิดแอปตอนติดต่อเซิร์ฟเวอร์ไม่ได้ แอปจะใช้ข้อมูลผู้ใช้คนล่าสุดของเครื่องนี้ต่อ (ไม่มี token)
   เพื่อให้ขายต่อได้ การ login ครั้งแรกและการออกจากระบบแล้วเข้าใหม่ต้องออนไลน์
@@ -92,7 +96,7 @@ Dev server ส่งต่อ `/api` และ `/hubs` ไปที่ backend �
 ## Test ในเบราว์เซอร์จริง (end-to-end)
 
 `npm test` รันใน jsdom กับ API จำลอง ส่วน `npm run e2e` เปิดเบราว์เซอร์จริงด้วย Playwright กับ stack จริง (web, api, postgres)
-ครอบคลุม login, การขาย, การขายออฟไลน์แล้วส่งบิล, การอัปเดตข้ามหน้าต่างแบบ real-time และภาษา/โหมดมืด/จอมือถือ
+ครอบคลุม login, การขาย, ราคาที่เปลี่ยนก่อนบันทึก, การขายออฟไลน์แล้วส่งบิล, การอัปเดตข้ามหน้าต่างแบบ real-time และภาษา/โหมดมืด/จอมือถือ
 
 ```bash
 npx playwright install chromium     # ครั้งแรกเท่านั้น
@@ -115,7 +119,7 @@ src/
 ├── components/layout/  # AppLayout, Sidebar, Topbar
 ├── lib/                # api (axios + auto-refresh), query-client, env, cn
 ├── stores/             # Zustand stores: auth, theme, toast
-├── i18n/locales/       # th.json (ต้นแบบของ key), en.json
+├── i18n/locales/       # th.json และ th-office.json (ต้นแบบของ key), en.json
 ├── mocks/              # mock API สำหรับ dev และ test (mock-api = ตัวจับ route, mock-data = ข้อมูล)
 ├── styles/index.css    # Tailwind + design tokens
 └── test/               # setup.ts, render-app.tsx (render ทั้งแอปพร้อม mock สำหรับ test)
@@ -129,7 +133,7 @@ src/
 - ห้ามใช้ `enum` (tsconfig เปิด `erasableSyntaxOnly`) ให้ใช้ union ของ string แทน
 - ใน test ใช้ global ของ Vitest (`expect`, `vi`, `describe`) ไม่ต้อง import จาก `'vitest'`
   เหตุผลอยู่ใน `src/test/setup.ts`
-- ข้อความบนหน้าจอทุกคำต้องผ่าน `t('...')` และเพิ่ม key ทั้งใน `th.json` และ `en.json`
+- ข้อความบนหน้าจอทุกคำต้องผ่าน `t('...')` และเพิ่ม key ทั้งใน `th.json` (หรือ `th-office.json`) และ `en.json`
 - เพิ่มหน้าใหม่ที่ `src/app/navigation.ts` ที่เดียว เมนูและการตรวจสิทธิ์ของ route จะตามมาเอง
 - เรียก API ผ่าน `api` จาก `@/lib/api` เท่านั้น เพื่อให้แนบ token และ refresh อัตโนมัติ
 - API contract อยู่ที่ `../docs/API_REFERENCE.md`

@@ -14,7 +14,7 @@ const codes = [...source.matchAll(/public const string \w+ = "([a-z_]+)";/g)].ma
 const params = new Map(
   [
     ...source.matchAll(
-      /(?:<summary>params: ([a-z, ]+)<\/summary>\s*)?public const string \w+ = "([a-z_]+)";/g,
+      /(?:<summary>params: ([a-zA-Z, ]+)<\/summary>\s*)?public const string \w+ = "([a-z_]+)";/g,
     ),
   ].map((m) => [m[2], m[1] ? m[1].split(', ') : []] as const),
 )
@@ -47,7 +47,7 @@ describe('error codes', () => {
     ['en', en.errors],
   ] as const)('uses in %s only the values the server sends with the code', (_, sentences) => {
     for (const [code, sentence] of Object.entries(sentences)) {
-      const used = [...sentence.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1])
+      const used = [...sentence.matchAll(/\{\{(\w+)/g)].map((m) => m[1])
       expect(params.get(code), code).toEqual(expect.arrayContaining(used))
     }
   })

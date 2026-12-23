@@ -1,17 +1,18 @@
 import i18n, { type BackendModule } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import th from './locales/th.json'
+import type office from './locales/th-office.json'
 
 export const LANGUAGES = ['th', 'en'] as const
 export type Language = (typeof LANGUAGES)[number]
 
 const STORAGE_KEY = 'senic.lang'
 
-// th.json is the source of truth for keys; `t('...')` is type-checked against it.
+// The Thai files are the source of truth for keys; `t('...')` is type-checked against it.
 declare module 'i18next' {
   interface CustomTypeOptions {
     defaultNS: 'translation'
-    resources: { translation: typeof th }
+    resources: { translation: typeof th & typeof office }
   }
 }
 
@@ -48,12 +49,30 @@ export const i18nReady = i18n
   .use(onDemand)
   .use(initReactI18next)
   .init({
-    resources: { th: { translation: th } },
+    resources: { th: { translation: { ...th } } },
     partialBundledLanguages: true, // Thai is here, English comes from the backend above
     supportedLngs: LANGUAGES,
     lng: initialLanguage(),
     fallbackLng: 'th',
     interpolation: { escapeValue: false }, // React already escapes
   })
+
+let officeTexts: Promise<void> | undefined
+
+/**
+ * The Thai texts of pages that are opened in the office and never at the till (locales/
+ * th-office.json). The router fetches them together with such a page, so that the first file of
+ * the app stays small. A failure is that of the page: the next attempt asks again.
+ */
+export function loadOfficeTexts(): Promise<void> {
+  officeTexts ??= import('./locales/th-office.json').then(
+    (file) => void i18n.addResourceBundle('th', 'translation', file.default, true),
+    (error: unknown) => {
+      officeTexts = undefined
+      throw error
+    },
+  )
+  return officeTexts
+}
 
 export default i18n

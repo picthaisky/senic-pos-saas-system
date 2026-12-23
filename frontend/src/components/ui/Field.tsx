@@ -1,4 +1,10 @@
-import { type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useId } from 'react'
+import {
+  type InputHTMLAttributes,
+  type ReactNode,
+  type Ref,
+  type SelectHTMLAttributes,
+  useId,
+} from 'react'
 import { cn } from '@/lib/cn'
 
 // Text stays at 16 px: iOS zooms the page in when a smaller field gets the focus.
@@ -49,6 +55,7 @@ function FieldShell({ id, label, labelHidden, error, hint, children }: FieldShel
 }
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement>, FieldProps {
+  ref?: Ref<HTMLInputElement>
   /** Icon inside the left edge of the input, e.g. a magnifier. Decoration only. */
   leading?: ReactNode
   /** Element rendered inside the right edge of the input, e.g. a show-password button. */

@@ -1,10 +1,12 @@
 import { CloudUpload, Download, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge, Button, ConfirmDialog, Modal } from '@/components/ui'
+import { Badge, Button, ConfirmDialog, Input, Modal } from '@/components/ui'
+import { FormError } from '@/features/reports/shared/FormError'
 import { formatCurrency, formatDateTime } from '@/lib/format'
 import { hasAnyRole, useAuthStore } from '@/stores/auth'
 import { useNetworkStore } from '@/stores/network'
+import { toast } from '@/stores/toast'
 import type { QueuedOrder } from '../offline/db'
 import { refusalOf } from '../offline/db'
 import { backupQueue } from '../offline/backup'
@@ -25,8 +27,8 @@ export function OfflineQueueButton() {
   const syncing = useOrderQueue((state) => state.syncing)
   const online = useNetworkStore((state) => state.online)
   const differences = useAmountDifferences((state) => state.differences)
-  // Discarding erases a sale whose money was taken. A rule of this screen, not a protection: the
-  // sale lies in this browser's storage.
+  // The server allows it to these only. It is no protection against someone who empties the
+  // storage of this browser.
   const canDiscard = useAuthStore((state) => hasAnyRole(state.user, ['Admin', 'Owner']))
   const protection = useStorageProtection((state) => state.protection)
   const [open, setOpen] = useState(false)
@@ -209,19 +211,69 @@ export function OfflineQueueButton() {
         </section>
       </Modal>
 
-      <ConfirmDialog
-        open={!!discarding}
-        title={t('offline.discardTitle')}
-        confirmLabel={t('offline.discard')}
-        danger
-        onConfirm={() => {
-          if (discarding) void discardOrder(discarding.clientOrderId)
-          setDiscarding(null)
-        }}
-        onCancel={() => setDiscarding(null)}
-      >
-        {t('offline.discardConfirm')}
-      </ConfirmDialog>
+      {discarding && <DiscardDialog order={discarding} onClose={() => setDiscarding(null)} />}
     </>
+  )
+}
+
+/** Longest reason the server keeps. */
+const REASON_MAX = 200
+
+/** Throws one refused sale away, with the reason. It stays on the device until the server has it. */
+function DiscardDialog({ order, onClose }: { order: QueuedOrder; onClose: () => void }) {
+  const { t } = useTranslation()
+  const [reason, setReason] = useState('')
+  const [reasonMissing, setReasonMissing] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+
+  async function discard() {
+    const why = reason.trim()
+    if (!why) {
+      setReasonMissing(true)
+      field.current?.focus()
+      return
+    }
+    setSending(true)
+    setFailed(false)
+    try {
+      const recordedAs = await discardOrder(order, why)
+      if (recordedAs === null) toast.success(t('offline.discarded'))
+      else toast.info(t('errors.sale_already_recorded', { number: recordedAs }))
+      onClose()
+    } catch {
+      setFailed(true)
+      setSending(false)
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open
+      title={t('offline.discardTitle')}
+      confirmLabel={t('offline.discard')}
+      danger
+      loading={sending}
+      onConfirm={() => void discard()}
+      onCancel={() => !sending && onClose()}
+    >
+      <div className="flex flex-col gap-3">
+        <p>{t('offline.discardConfirm', { total: formatCurrency(order.summary.total) })}</p>
+        <Input
+          ref={field}
+          label={t('offline.discardReason')}
+          hint={t('offline.discardReasonHint')}
+          error={reasonMissing && !reason.trim() ? t('offline.discardReasonRequired') : undefined}
+          required
+          maxLength={REASON_MAX}
+          autoComplete="off"
+          disabled={sending}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+        />
+        <FormError message={failed ? t('offline.discardNeedsServer') : null} />
+      </div>
+    </ConfirmDialog>
   )
 }

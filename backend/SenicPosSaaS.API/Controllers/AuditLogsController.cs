@@ -21,7 +21,7 @@ public class AuditLogsController : TenantControllerBase
 
     /// <summary>
     /// Newest first. <paramref name="entityType"/> is one of InventoryItem, Customer, Order, User,
-    /// ShopSettings, or Tenant and TenantEntitlement for what the tenants platform changed;
+    /// ShopSettings, OfflineSale (a bill made offline that was thrown away), or Tenant and TenantEntitlement for what the tenants platform changed;
     /// with <paramref name="entityId"/> it gives the history of one record.
     /// </summary>
     [HttpGet]

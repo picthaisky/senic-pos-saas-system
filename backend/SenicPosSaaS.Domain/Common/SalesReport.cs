@@ -21,8 +21,13 @@ public record DaySales(DateTime Day, int OrderCount, decimal NetSales);
 public record ItemSales(Guid InventoryItemId, string Name, string? Category, int Quantity, decimal Amount, decimal CostedRevenue, decimal Cost, int CostedQuantity);
 
 /// <param name="UserId">Null for bills made before the seller was recorded.</param>
-public record CashierSales(Guid? UserId, string? Name, int OrderCount, decimal NetSales);
+/// <param name="Discounts">Line and bill discounts given; points are not the cashier's doing.</param>
+/// <param name="DiscountedOrderCount">Bills with such a discount.</param>
+public record CashierSales(Guid? UserId, string? Name, int OrderCount, decimal NetSales, decimal Discounts, int DiscountedOrderCount);
 
 public record PaymentSales(PaymentMethod Method, int OrderCount, decimal NetSales);
 
 public record SaleTime(DateTime CreatedAtUtc, decimal NetAmount);
+
+/// <summary>A bill to which something happened after it was sold: it was received, or cancelled.</summary>
+public record LaterChange(DateTime SoldAtUtc, DateTime ChangedAtUtc, decimal NetAmount, decimal TaxAmount);

@@ -114,6 +114,34 @@ public class RealtimeApiTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task GoodsSoldOfflineBeyondTheStock_AreAnnouncedOnce_AlsoWhenTheyWereLowAlready()
+    {
+        var low = await _factory.AddItemAsync(ApiFactory.TenantA, "Already low", 20, quantity: 1, minimumStock: 5);
+        var never = await _factory.AddItemAsync(ApiFactory.TenantA, "No reorder point", 20, quantity: 1);
+        await using var owner = await ListenAsAsync("owner@a.test");
+        var cashier = await _factory.SignInAsync("cashier@a.test");
+        async Task SellAsync(Guid itemId, params int[] quantities) =>
+            (await cashier.PostAsJsonAsync("/api/orders", new
+            {
+                paymentMethod = "Cash",
+                offline = new { soldAt = DateTime.UtcNow },
+                items = quantities.Select(quantity => new { inventoryItemId = itemId, quantity, unitPrice = 20 })
+            })).EnsureSuccessStatusCode();
+
+        // 1 -> -2, on two lines of one bill: below zero means that somebody has to count.
+        await SellAsync(low.Id, 2, 1);
+        (await NextAsync(owner.LowStock)).Should().Be(new LowStockEvent(low.Id, "Already low", -2, 5));
+        // 1 -> -2 past a reorder point of 0: one crossing, one alert.
+        await SellAsync(never.Id, 3);
+        (await NextAsync(owner.LowStock)).Should().Be(new LowStockEvent(never.Id, "No reorder point", -2, 0));
+
+        // Further down says nothing new.
+        await SellAsync(low.Id, 1);
+        await Task.Delay(Quiet);
+        owner.LowStock.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Events_StayWithinTheTenant_AndWithinTheRolesAllowedToSeeThem()
     {
         var item = await _factory.AddItemAsync(ApiFactory.TenantA, "Realtime soap", 20, quantity: 5, minimumStock: 4);

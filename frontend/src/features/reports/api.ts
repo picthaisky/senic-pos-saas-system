@@ -45,8 +45,33 @@ export interface SalesReport {
     profit: number | null
   }[]
   /** `name` is null for bills made before the seller was recorded. */
-  byCashier: { userId: string | null; name: string | null; orderCount: number; netSales: number }[]
+  byCashier: {
+    userId: string | null
+    name: string | null
+    orderCount: number
+    netSales: number
+    /** Line and bill discounts this person gave, without points. Absent from an older API. */
+    discounts?: number
+    /** Bills with such a discount. */
+    discountedOrderCount?: number
+  }[]
   byPaymentMethod: { paymentMethod: PaymentMethod; orderCount: number; netSales: number }[]
+  /** Bills that reached the server after the day they were sold. Absent from an older API. */
+  late?: {
+    /** In the figures above. */
+    orderCount: number
+    netSales: number
+    /** Those of them that came after the end of the month of the sale. */
+    afterMonthEnd: LateBills
+    /** Bills cancelled after the end of the month of the sale; not in the figures above. */
+    cancelledAfterMonthEnd: LateBills
+  }
+}
+
+export interface LateBills {
+  orderCount: number
+  netSales: number
+  taxAmount: number
 }
 
 export interface ReportPeriod {

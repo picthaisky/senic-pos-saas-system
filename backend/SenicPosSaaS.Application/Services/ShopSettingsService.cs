@@ -55,6 +55,8 @@ public class ShopSettingsService : IShopSettingsService
         settings.BahtPerPoint = dto.BahtPerPoint;
         settings.PointValueBaht = dto.PointValueBaht;
         settings.ReceiptFooter = NullIfBlank(dto.ReceiptFooter);
+        if (dto.CashierMaxDiscountPercent is { } limit) settings.CashierMaxDiscountPercent = OrderPricing.Round(limit);
+        if (dto.CashierSeesOwnSales is { } seesOwnSales) settings.CashierSeesOwnSales = seesOwnSales;
 
         if (isNew)
         {
@@ -87,6 +89,8 @@ public class ShopSettingsService : IShopSettingsService
         VatRatePercent = settings.VatRatePercent,
         BahtPerPoint = settings.BahtPerPoint,
         PointValueBaht = settings.PointValueBaht,
-        ReceiptFooter = settings.ReceiptFooter
+        ReceiptFooter = settings.ReceiptFooter,
+        CashierMaxDiscountPercent = settings.CashierMaxDiscountPercent,
+        CashierSeesOwnSales = settings.CashierSeesOwnSales
     };
 }

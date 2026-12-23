@@ -100,6 +100,11 @@ export function billTotals(
   }
 }
 
+/** The most discount a bill may have, at a limit in percent of the goods at full price. */
+export function maxDiscountOf(gross: number, limitPercent: number): number {
+  return toBaht(divideHalfUp(toSatang(gross) * Math.round(limitPercent * 100), 10_000))
+}
+
 /** What so many points take off a bill, when one point is worth `pointValueBaht`. */
 export function pointsDiscountOf(points: number, pointValueBaht: number): number {
   const whole = Number.isFinite(points) ? Math.max(0, Math.floor(points)) : 0

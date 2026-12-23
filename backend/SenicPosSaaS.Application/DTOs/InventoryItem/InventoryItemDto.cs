@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SenicPosSaaS.Application.DTOs.InventoryItem;
 
 public class InventoryItemDto
@@ -8,7 +10,12 @@ public class InventoryItemDto
     public string? Description { get; set; }
     public string? Barcode { get; set; }
     public decimal Price { get; set; }
-    public decimal Cost { get; set; }
+    /// <summary>
+    /// What the shop pays for one. Null, and left out of the answer altogether, for a caller who
+    /// may not see costs (see InventoryItemService).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Cost { get; set; }
     public int Quantity { get; set; }
     public int MinimumStock { get; set; }
     public string? Category { get; set; }

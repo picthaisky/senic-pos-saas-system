@@ -19,6 +19,31 @@ public class SalesReportDto
     public List<SalesByCategoryDto> ByCategory { get; set; } = new();
     public List<SalesByCashierDto> ByCashier { get; set; } = new();
     public List<SalesByPaymentMethodDto> ByPaymentMethod { get; set; } = new();
+
+    public LateSalesDto Late { get; set; } = new();
+}
+
+/// <summary>
+/// Why the figures of a day or a month that is over can still change. Every bill is in the day it
+/// was sold, also when it reached the server later.
+/// </summary>
+public class LateSalesDto
+{
+    /// <summary>Sales that arrived after the day they were made. They are part of the report's figures.</summary>
+    public int OrderCount { get; set; }
+    public decimal NetSales { get; set; }
+
+    /// <summary>Those of them that arrived after the end of the month they were made in.</summary>
+    public LateBillsDto AfterMonthEnd { get; set; } = new();
+    /// <summary>Bills cancelled after the end of the month they were made in. They are in no other figure.</summary>
+    public LateBillsDto CancelledAfterMonthEnd { get; set; } = new();
+}
+
+public class LateBillsDto
+{
+    public int OrderCount { get; set; }
+    public decimal NetSales { get; set; }
+    public decimal TaxAmount { get; set; }
 }
 
 public class SalesReportTotalsDto
@@ -88,6 +113,10 @@ public class SalesByCashierDto
     public string? Name { get; set; }
     public int OrderCount { get; set; }
     public decimal NetSales { get; set; }
+    /// <summary>Line and bill discounts given, without points.</summary>
+    public decimal Discounts { get; set; }
+    /// <summary>Bills with such a discount.</summary>
+    public int DiscountedOrderCount { get; set; }
 }
 
 public class SalesByPaymentMethodDto

@@ -38,6 +38,18 @@ public class ShopSettings : TenantEntity
     /// </summary>
     public decimal PointValueBaht { get; set; }
 
+    /// <summary><see cref="CashierMaxDiscountPercent"/> that limits nothing.</summary>
+    public const decimal NoDiscountLimit = 100;
+
+    /// <summary>
+    /// The most a cashier may take off a bill, line discounts and bill discount together, in
+    /// percent of the goods at full price. 0 = no discounts, 100 = no limit. Points do not count.
+    /// </summary>
+    public decimal CashierMaxDiscountPercent { get; set; } = NoDiscountLimit;
+
+    /// <summary>Whether a cashier may look at what they sold today themselves.</summary>
+    public bool CashierSeesOwnSales { get; set; } = true;
+
     /// <summary>A line printed at the bottom of receipts.</summary>
     public string? ReceiptFooter { get; set; }
 }

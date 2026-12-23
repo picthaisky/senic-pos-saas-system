@@ -41,6 +41,7 @@ const order: Order = {
   paymentMethod: 'Cash',
   createdAt: '2026-11-28T03:15:00Z',
   completedAt: '2026-11-28T03:15:00Z',
+  cancelReason: null,
   items: [
     {
       id: 'l1',
@@ -125,8 +126,13 @@ describe('receipt', () => {
   it('follows the bill, not the current settings, and marks a cancelled bill', () => {
     // The shop has since stopped charging VAT; this bill was made with it.
     render(
-      <Receipt order={{ ...order, status: 'Cancelled' }} shop={{ ...shop, vatMode: 'None' }} />,
+      <Receipt
+        order={{ ...order, status: 'Cancelled', cancelReason: 'คิดเงินผิด' }}
+        shop={{ ...shop, vatMode: 'None' }}
+      />,
     )
+    // Why is between the shop and itself.
+    expect(screen.queryByText(/คิดเงินผิด/)).not.toBeInTheDocument()
 
     expect(rowOf(th('receipt.vatIncluded', { rate: 7 }))).toHaveTextContent('21.97')
     expect(screen.getByText(th('receipt.cancelled'))).toBeInTheDocument()

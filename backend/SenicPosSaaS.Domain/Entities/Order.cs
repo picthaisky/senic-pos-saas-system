@@ -35,7 +35,27 @@ public class Order : TenantEntity
     public OrderStatus Status { get; set; }
     public PaymentMethod PaymentMethod { get; set; }
     public DateTime? CompletedAt { get; set; }
+    /// <summary>Longest <see cref="CancelReason"/> that is kept.</summary>
+    public const int CancelReasonMaxLength = 200;
+    /// <summary>Why the bill was cancelled, in the words of whoever did it. Null when nobody said.</summary>
+    public string? CancelReason { get; set; }
     public string? Notes { get; set; }
+
+    // Only on a bill made without a connection and sent later. CreatedAt is then the time of the
+    // sale, which is the day it belongs to in every report.
+
+    /// <summary>When the bill reached the server. Null when it was recorded as it was sold.</summary>
+    public DateTime? ReceivedAt { get; set; }
+    /// <summary>The name of the user who sent it, who need not be the one who sold.</summary>
+    public string? SentByName { get; set; }
+    /// <summary>What the device said about the time of the sale, when that cannot be right and was not used.</summary>
+    public DateTime? DeviceSoldAt { get; set; }
+    /// <summary>What the till showed as the amount to pay, when it is not <see cref="NetAmount"/>.</summary>
+    public decimal? TillNetAmount { get; set; }
+    /// <summary>The cashiers' limit when the bill arrived, when its discounts are over it.</summary>
+    public decimal? OverDiscountLimitPercent { get; set; }
+    /// <summary>The customer the till had on the bill, who no longer existed when it arrived. No points were given.</summary>
+    public Guid? MissingCustomerId { get; set; }
     
     public ICollection<OrderItem> OrderItems { get; set; } = new List<OrderItem>();
 }

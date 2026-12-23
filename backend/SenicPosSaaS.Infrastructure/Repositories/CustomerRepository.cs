@@ -58,11 +58,15 @@ public class CustomerRepository : Repository<Customer>, ICustomerRepository
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLower();
+            // Numbers are kept as they were typed, with or without hyphens and spaces, and are
+            // looked for either way.
+            var phone = term.Replace("-", "").Replace(" ", "");
+            if (phone.Length == 0) phone = term;
             query = query.Where(c =>
                 c.FirstName.ToLower().Contains(term) ||
                 c.LastName.ToLower().Contains(term) ||
                 (c.Email != null && c.Email.ToLower().Contains(term)) ||
-                (c.Phone != null && c.Phone.Contains(term)));
+                (c.Phone != null && c.Phone.Replace("-", "").Replace(" ", "").Contains(phone)));
         }
 
         return query;

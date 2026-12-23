@@ -281,6 +281,7 @@ function BillDiscountRow({ bill }: { bill: BillState }) {
   const [editing, setEditing] = useState(false)
   const field = useRef<HTMLDivElement>(null)
   const problem = bill.problems.billDiscount
+  const limit = bill.discountLimit
   const open = editing || problem !== null
   const shown = kind === 'percent' ? `${value}%` : formatCurrency(value)
 
@@ -347,6 +348,14 @@ function BillDiscountRow({ bill }: { bill: BillState }) {
                         problem.kind === 'percent'
                           ? `${problem.max}%`
                           : formatCurrency(problem.max),
+                    })
+                  : undefined
+              }
+              hint={
+                limit
+                  ? t('pos.bill.discountLimit', {
+                      max: formatCurrency(limit.max),
+                      percent: formatNumber(limit.percent),
                     })
                   : undefined
               }
@@ -442,7 +451,12 @@ function WhyNotPay({ bill }: { bill: BillState }) {
         ? t(bill.settings === 'loading' ? 'pos.settingsLoading' : 'pos.settingsMissing')
         : bill.blocked === 'discount'
           ? t('pos.bill.fixDiscount')
-          : null
+          : bill.blocked === 'discountLimit' && bill.discountLimit
+            ? t('pos.bill.overDiscountLimit', {
+                max: formatCurrency(bill.discountLimit.max),
+                percent: formatNumber(bill.discountLimit.percent),
+              })
+            : null
   return (
     text && (
       <p role="status" className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-fg">

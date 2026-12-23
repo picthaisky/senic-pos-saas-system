@@ -6,6 +6,8 @@ public class DashboardSummaryDto
     public int OrderCount { get; set; }
     public decimal AverageOrderValue { get; set; }
     public int LowStockCount { get; set; }
+    /// <summary>Items sold beyond the stock on record by bills made offline, closed items included: they need counting.</summary>
+    public int NegativeStockCount { get; set; }
 
     /// <summary>One entry per day of the requested range, including days without sales.</summary>
     public List<DailySalesDto> SalesByDay { get; set; } = new();

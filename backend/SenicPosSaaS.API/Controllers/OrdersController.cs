@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SenicPosSaaS.API.Auth;
 using SenicPosSaaS.Application.DTOs;
 using SenicPosSaaS.Application.DTOs.Order;
@@ -63,6 +64,47 @@ public class OrdersController : TenantControllerBase
         return Ok(await _orderService.SearchOrdersPageAsync(TenantId, fromUtc, toUtc, status, order, page.Value, pageSize, cancellationToken));
     }
 
+    /// <summary>
+    /// What the caller sold today (the shop's day), on whichever device: totals, and the latest
+    /// bills. A shop can switch this off for its cashiers.
+    /// </summary>
+    [HttpGet("mine")]
+    [Authorize(Roles = Roles.Sellers)]
+    [ProducesResponseType(typeof(OwnSalesDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<OwnSalesDto>> GetOwnSales([FromServices] ICurrentUser user, CancellationToken cancellationToken) =>
+        Ok(await _orderService.GetOwnSalesAsync(TenantId, user.UserId ?? Guid.Empty, cancellationToken));
+
+    /// <summary>
+    /// Keeps the record of a bill made offline that is thrown away instead of sent. The app deletes
+    /// its copy only after this has answered. Repeating it changes nothing.
+    /// </summary>
+    [HttpPost("discarded")]
+    [Authorize(Roles = Roles.Managers)]
+    [ProducesResponseType(typeof(DiscardedSaleDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<DiscardedSaleDto>> Discard([FromBody] DiscardSaleDto dto, [FromServices] IDiscardedSaleService discarded, CancellationToken cancellationToken)
+    {
+        var record = await discarded.DiscardAsync(TenantId, dto, cancellationToken);
+        _logger.LogInformation("Offline sale {ClientOrderId} discarded", record.ClientOrderId);
+        return Ok(record);
+    }
+
+    /// <summary>
+    /// The bills thrown away, newest first. Not a feature of a plan, unlike the change history they
+    /// are kept in: money that is not in the sales must be visible to every shop.
+    /// </summary>
+    [HttpGet("discarded")]
+    [Authorize(Roles = Roles.Managers)]
+    [ProducesResponseType(typeof(PageDto<DiscardedSaleDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PageDto<DiscardedSaleDto>>> GetDiscarded(
+        [FromServices] IDiscardedSaleService discarded,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default) =>
+        Ok(await discarded.SearchPageAsync(TenantId, page, pageSize, cancellationToken));
+
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(OrderDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -120,13 +162,21 @@ public class OrdersController : TenantControllerBase
         return CreatedAtAction(nameof(GetOrderById), new { id = order.Id }, order);
     }
 
+    /// <summary>
+    /// Cancels a bill and gives back its stock and points. The body is optional: an app from before
+    /// reasons were asked for sends none, and the bill then has no reason.
+    /// </summary>
     [HttpPost("{id:guid}/cancel")]
     [Authorize(Roles = Roles.Managers)]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> CancelOrder(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> CancelOrder(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CancelOrderDto? dto,
+        CancellationToken cancellationToken)
     {
-        var result = await _orderService.CancelOrderAsync(id, cancellationToken);
+        var result = await _orderService.CancelOrderAsync(id, dto?.Reason, cancellationToken);
         if (!result)
             return NotFound();
 

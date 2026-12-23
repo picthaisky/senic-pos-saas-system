@@ -49,6 +49,19 @@ public class SalesReportService : ISalesReportService
         var byCashier = await _reports.ByCashierAsync(tenantId, fromUtc, toUtc, cancellationToken);
         var byPayment = await _reports.ByPaymentMethodAsync(tenantId, fromUtc, toUtc, cancellationToken);
 
+        var sentLater = await _reports.SentLaterAsync(tenantId, fromUtc, toUtc, cancellationToken);
+        var cancelled = await _reports.CancelledAsync(tenantId, fromUtc, toUtc, cancellationToken);
+
+        DateOnly DayOf(DateTime utc) =>
+            DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), timeZone));
+        bool IsAfterDay(LaterChange bill) => DayOf(bill.ChangedAtUtc) > DayOf(bill.SoldAtUtc);
+        bool IsAfterMonth(LaterChange bill)
+        {
+            var (sold, changed) = (DayOf(bill.SoldAtUtc), DayOf(bill.ChangedAtUtc));
+            return (changed.Year, changed.Month).CompareTo((sold.Year, sold.Month)) > 0;
+        }
+        var late = sentLater.Where(IsAfterDay).ToList();
+
         // Profit is worked out only where the cost is known; the rest is reported beside it.
         var cost = byItem.Sum(i => i.Cost);
         var costedRevenue = byItem.Sum(i => i.CostedRevenue);
@@ -99,12 +112,19 @@ public class SalesReportService : ISalesReportService
                 .ToList(),
             ByCashier = byCashier
                 .OrderByDescending(c => c.NetSales).ThenBy(c => c.Name)
-                .Select(c => new SalesByCashierDto { UserId = c.UserId, Name = c.Name, OrderCount = c.OrderCount, NetSales = c.NetSales })
+                .Select(c => new SalesByCashierDto { UserId = c.UserId, Name = c.Name, OrderCount = c.OrderCount, NetSales = c.NetSales, Discounts = c.Discounts, DiscountedOrderCount = c.DiscountedOrderCount })
                 .ToList(),
             ByPaymentMethod = byPayment
                 .OrderByDescending(p => p.NetSales).ThenBy(p => p.Method)
                 .Select(p => new SalesByPaymentMethodDto { PaymentMethod = p.Method, OrderCount = p.OrderCount, NetSales = p.NetSales })
-                .ToList()
+                .ToList(),
+            Late = new LateSalesDto
+            {
+                OrderCount = late.Count,
+                NetSales = late.Sum(b => b.NetAmount),
+                AfterMonthEnd = SumOf(late.Where(IsAfterMonth).ToList()),
+                CancelledAfterMonthEnd = SumOf(cancelled.Where(IsAfterMonth).ToList())
+            }
         };
 
         for (var day = from; day <= to; day = day.AddDays(1))
@@ -114,6 +134,9 @@ public class SalesReportService : ISalesReportService
         }
         return report;
     }
+
+    private static LateBillsDto SumOf(List<LaterChange> bills) =>
+        new() { OrderCount = bills.Count, NetSales = bills.Sum(b => b.NetAmount), TaxAmount = bills.Sum(b => b.TaxAmount) };
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

@@ -23,6 +23,9 @@ describe('change history page', () => {
     // Enum values and booleans are translated; a cancelled bill reads as such.
     const bill = rowOf('ORD-20261126-AB12CD34')
     expect(bill.getByText(t('audit.values.Cancelled'))).toBeInTheDocument()
+    expect(bill.getByText(t('audit.fields.cancelReason')).closest('li')).toHaveTextContent(
+      'คิดเงินผิด',
+    )
     const user = rowOf('wichai@shop.test')
     expect(user.getByText(t('roles.Viewer'))).toBeInTheDocument()
     expect(user.getByText(t('audit.no'))).toBeInTheDocument()

@@ -13,7 +13,7 @@ import { formatCurrency } from '@/lib/format'
 import { toast } from '@/stores/toast'
 import { type ShopSettings, useSaveShopSettings, useShopSettings } from '../api'
 import { ShopCodeCard } from '../components/ShopCodeCard'
-import { pointsDiscountOf, pointsFor, type VatMode } from '../pricing'
+import { maxDiscountOf, pointsDiscountOf, pointsFor, type VatMode } from '../pricing'
 
 const VAT_MODES: readonly VatMode[] = ['None', 'Inclusive', 'Exclusive']
 
@@ -65,6 +65,11 @@ function SettingsForm({ settings }: { settings: ShopSettings }) {
           .number({ error: t('validation.number') })
           .min(0, t('validation.nonNegative')),
         receiptFooter: z.string().trim().max(500),
+        cashierMaxDiscountPercent: z
+          .number({ error: t('validation.number') })
+          .min(0, t('validation.nonNegative'))
+          .max(100, t('settings.rateTooHigh')),
+        cashierSeesOwnSales: z.boolean(),
       }),
     [t],
   )
@@ -87,12 +92,15 @@ function SettingsForm({ settings }: { settings: ShopSettings }) {
       bahtPerPoint: settings.bahtPerPoint,
       pointValueBaht: settings.pointValueBaht,
       receiptFooter: settings.receiptFooter ?? '',
+      cashierMaxDiscountPercent: settings.cashierMaxDiscountPercent,
+      cashierSeesOwnSales: settings.cashierSeesOwnSales ?? true,
     },
   })
 
   const vatMode = useWatch({ control, name: 'vatMode' })
   const bahtPerPoint = useWatch({ control, name: 'bahtPerPoint' }) || 0
   const pointValueBaht = useWatch({ control, name: 'pointValueBaht' }) || 0
+  const maxDiscount = useWatch({ control, name: 'cashierMaxDiscountPercent' })
 
   const onSubmit = handleSubmit((values) => {
     save.mutate(
@@ -225,6 +233,39 @@ function SettingsForm({ settings }: { settings: ShopSettings }) {
           />
         </div>
         <p className="mt-4 text-sm text-muted">{t('settings.pointsRules')}</p>
+      </Card>
+
+      <Card title={t('settings.cashiers')}>
+        <div className="grid items-start gap-4 sm:grid-cols-2">
+          <Input
+            label={t('settings.cashierMaxDiscount')}
+            inputMode="decimal"
+            autoComplete="off"
+            hint={
+              maxDiscount >= 0 && maxDiscount < 100
+                ? t('settings.cashierMaxDiscountExample', {
+                    amount: formatCurrency(maxDiscountOf(1000, maxDiscount)),
+                  })
+                : t('settings.cashierMaxDiscountOff')
+            }
+            error={errors.cashierMaxDiscountPercent?.message}
+            {...register('cashierMaxDiscountPercent', { valueAsNumber: true })}
+          />
+        </div>
+        <p className="mt-2 text-sm text-muted">{t('settings.cashierMaxDiscountNote')}</p>
+        <label className="mt-4 flex min-h-11 items-start gap-3">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-5 shrink-0 accent-primary"
+            {...register('cashierSeesOwnSales')}
+          />
+          <span>
+            {t('settings.cashierSeesOwnSales')}
+            <span className="block text-sm text-muted">
+              {t('settings.cashierSeesOwnSalesHint')}
+            </span>
+          </span>
+        </label>
       </Card>
 
       {/* Follows the screen: the form is longer than it, and the button would be out of sight.

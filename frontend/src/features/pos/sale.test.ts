@@ -306,14 +306,8 @@ describe('what the server says', () => {
     expect(await queue()).toHaveLength(1)
   })
 
-  it('says how far the recorded amount is from the one shown', async () => {
-    server.items[0].price = 12 // ฿10 on this device
-    sell()
-    await till.pay()
-    expect(till.tillState().outcome).toMatchObject({ shown: 10, difference: 2 })
-
-    // The same for a sale sent later: listed until someone has looked at it.
-    till.startNextSale()
+  it('says how far the recorded amount of a sale sent later is from the one shown', async () => {
+    server.adds = 2 // VAT, which this device did not know of
     till.useNetworkStore.setState({ online: false })
     sell()
     await till.pay()
@@ -324,10 +318,149 @@ describe('what the server says', () => {
     await till.loadQueue()
     const [listed, ...rest] = till.useAmountDifferences.getState().differences
     expect(rest).toEqual([])
-    expect(listed).toMatchObject({ orderNumber: 'ORD-2', shown: 10, recorded: 12 })
+    // Listed until someone has looked at it.
+    expect(listed).toMatchObject({ orderNumber: 'ORD-1', shown: 10, recorded: 12 })
     till.dismissDifference(listed.clientOrderId)
     await till.loadQueue()
     expect(till.useAmountDifferences.getState().differences).toEqual([])
+  })
+})
+
+describe('the amount the cashier saw', () => {
+  const reloaded = () => vi.waitFor(() => expect(till.tillState().reloading).toBe(false))
+
+  it('goes along with a sale at the counter, and with nothing that is kept on the device', async () => {
+    server.orders = ['lose']
+    sell()
+    void till.pay()
+    await billHasLeft()
+    expect(server.received[0].expectedNetAmount).toBe(10)
+    expect(JSON.stringify(await queue())).not.toContain('expectedNetAmount')
+    expect(JSON.stringify(sessionStorage)).not.toContain('expectedNetAmount')
+
+    // Sent later, it is the bill as it is kept.
+    await reload()
+    server.orders = ['record']
+    expect(await till.syncQueue()).toEqual({ sent: 1, failed: 0 })
+    expect(server.received[1]).not.toHaveProperty('expectedNetAmount')
+  })
+
+  it('stops a sale at another price: nothing is recorded until it is confirmed', async () => {
+    await till.syncCatalog()
+    server.items[0].price = 12
+    sell()
+    till.openPayment()
+    const { clientOrderId } = till.cart()
+    await till.pay()
+
+    expect(server.bills.size).toBe(0)
+    expect(await queue()).toEqual([])
+    expect(till.tillState()).toMatchObject({
+      phase: 'paying',
+      refusal: { code: 'sale_total_changed', params: { expected: 10, netAmount: 12 } },
+    })
+    // The new price is loaded, and named.
+    await reloaded()
+    expect(till.cart()).toMatchObject({ clientOrderId, locked: false })
+    expect(till.cart().lines).toMatchObject([{ unitPrice: 12 }])
+    expect(till.notices()).toContain('priceUpdated')
+
+    await till.pay()
+    expect(till.tillState()).toMatchObject({
+      phase: 'done',
+      outcome: { kind: 'sent', shown: 12, difference: 0 },
+    })
+    expect(server.received.map((sent) => sent.clientOrderId)).toEqual([
+      clientOrderId,
+      clientOrderId,
+    ])
+    expect(server.bills.size).toBe(1)
+  })
+
+  it('stops a sale of an item that was closed for sale, and takes the item off', async () => {
+    await till.syncCatalog()
+    server.items = [
+      testItem({ isActive: false }),
+      testItem({ id: 'rice', name: 'Rice', barcode: '2' }),
+    ]
+    sell()
+    till.cart().addItem(server.items[1])
+    await till.pay()
+
+    expect(till.tillState().refusal).toMatchObject({
+      code: 'item_not_for_sale',
+      params: { name: 'Water' },
+    })
+    expect(till.refusalText(till.tillState().refusal!)).toContain('Water')
+    await reloaded()
+    expect(till.cart().lines.map((line) => line.inventoryItemId)).toEqual(['rice'])
+    expect(server.bills.size).toBe(0)
+  })
+
+  it('does not matter to a sale made offline: price and state may have changed since', async () => {
+    till.useNetworkStore.setState({ online: false })
+    sell()
+    await till.pay()
+    Object.assign(server.items[0], { price: 12, isActive: false })
+    till.useNetworkStore.setState({ online: true })
+
+    expect(await till.syncQueue()).toEqual({ sent: 1, failed: 0 })
+    expect(server.bills.size).toBe(1)
+  })
+
+  for (const code of [
+    'sale_total_changed',
+    'item_not_for_sale',
+    'insufficient_stock',
+    'discount_over_limit',
+  ]) {
+    it(`does not turn down a paid bill when "${code}" comes after the customer has left`, async () => {
+      const refused = { status: 409, code, params: { expected: 10, netAmount: 12, name: 'Water' } }
+      server.orders = [{ ...refused, late: true }, 'record']
+      fakeClock()
+      sell()
+      const paying = till.pay()
+      await billHasLeft()
+      await vi.advanceTimersByTimeAsync(8_100)
+      await paying
+      expect(till.tillState().outcome?.kind).toBe('queued')
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      // Still waiting, not "refused": it is sent again as it is kept, and recorded.
+      expect((await queue()).map((order) => order.status)).toEqual(['pending'])
+      expect(await till.syncQueue()).toEqual({ sent: 1, failed: 0 })
+      expect(server.received[1]).not.toHaveProperty('expectedNetAmount')
+      expect(await queue()).toEqual([])
+    })
+  }
+
+  it('is still checked for a bill with points that got no answer, unless it was recorded', async () => {
+    const points = { customerId: 'c1', pointsRedeemed: 5 }
+    // Not recorded, and dearer by now: the customer is still there to be told.
+    server.orders = [{ status: 500 }, 'record']
+    sell()
+    till.openPayment()
+    await till.pay(points)
+    expect(till.tillState().phase).toBe('unanswered')
+    server.items[0].price = 12
+    await till.retrySale()
+    expect(till.tillState()).toMatchObject({
+      phase: 'paying',
+      refusal: { code: 'sale_total_changed' },
+    })
+    expect(server.bills.size).toBe(0)
+    await reloaded()
+
+    // Recorded, and dearer since: the answer is the bill as it was made.
+    server.orders = ['record-silently', 'record']
+    fakeClock()
+    const paying = till.pay(points)
+    await vi.advanceTimersByTimeAsync(8_100)
+    await paying
+    server.items[0].price = 15
+    await till.retrySale()
+    expect(till.tillState()).toMatchObject({ phase: 'done', outcome: { order: { netAmount: 12 } } })
+    expect(server.bills.size).toBe(1)
   })
 })
 
@@ -536,7 +669,9 @@ describe('sending', () => {
 
 describe('the release before this one', () => {
   // What b9f9c01 knows: database version 1 and exactly these fields and states. A till may be
-  // rolled back while sales are waiting. Do not adjust this to new code.
+  // rolled back while sales are waiting. Do not adjust this to new code. The only exceptions,
+  // agreed once: `request.offline` and `unitPrice` of an item, both optional. The old release
+  // posts `request` without looking into it, so it sends them along.
   const oldOrder = z.strictObject({
     clientOrderId: z.uuid(),
     tenantId: z.string(),
@@ -547,11 +682,21 @@ describe('the release before this one', () => {
       pointsRedeemed: z.number().optional(),
       notes: z.string().nullable(),
       clientOrderId: z.uuid(),
+      offline: z
+        .strictObject({
+          soldAt: z.iso.datetime(),
+          soldByUserId: z.string().nullable(),
+          vatMode: z.string().nullable(),
+          vatRatePercent: z.number().nullable(),
+          netAmount: z.number(),
+        })
+        .optional(),
       items: z.array(
         z.strictObject({
           inventoryItemId: z.string(),
           quantity: z.number().int().min(1),
           discount: z.number(),
+          unitPrice: z.number().optional(),
         }),
       ),
     }),

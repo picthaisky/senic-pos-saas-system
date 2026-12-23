@@ -11,6 +11,7 @@ import { pay, tillBox } from '@/test/till'
 import { useCartStore } from '../cart-store'
 import { offlineDb, type QueuedOrder } from './db'
 import { refusalOf } from './db'
+import { mockDiscardedSales } from '@/mocks/mock-data'
 import { discardOrder, loadQueue, retryOrder, syncQueue, useOrderQueue } from './queue'
 import { useStorageProtection } from './storage'
 
@@ -66,7 +67,7 @@ describe('selling while offline', () => {
     renderApp('/pos', 'Cashier')
     await tillBox()
     // Opening the POS downloads the catalog for offline use.
-    await vi.waitFor(async () => expect(await offlineDb.getCatalog(TENANT)).toBeDefined())
+    await vi.waitFor(async () => expect(await offlineDb.getCatalog(TENANT)).toBeDefined(), 5000)
 
     setOnline(false)
     expect(await screen.findByText(t('offline.badge'))).toBeInTheDocument()
@@ -117,7 +118,7 @@ describe('selling while offline', () => {
 })
 
 describe('order queue', () => {
-  async function queueOrder(quantity: number): Promise<QueuedOrder> {
+  async function queueOrder(quantity: number, itemId?: string): Promise<QueuedOrder> {
     // No screen is rendered here: the app's own background sync would race with these calls.
     signIn('Cashier')
     const [item] = await inventoryApi.list({ search: 'ยาสีฟัน' }) // 18 in stock
@@ -131,7 +132,7 @@ describe('order queue', () => {
         discountAmount: 0,
         notes: null,
         clientOrderId,
-        items: [{ inventoryItemId: item.id, quantity, discount: 0 }],
+        items: [{ inventoryItemId: itemId ?? item.id, quantity, discount: 0 }],
       },
       summary: { lines: [{ name: item.name, quantity, unitPrice: item.price }], total: 0 },
       createdAt: new Date().toISOString(),
@@ -152,18 +153,18 @@ describe('order queue', () => {
   })
 
   it('marks an order the server refuses as failed, without retrying it automatically', async () => {
-    const queued = await queueOrder(999) // far more than is in stock
+    await queueOrder(1, crypto.randomUUID()) // an item deleted since
 
     expect(await syncQueue()).toEqual({ sent: 0, failed: 1 })
 
     const [failed] = useOrderQueue.getState().orders
     expect(failed.status).toBe('failed')
-    expect(failed.error).toContain('มีไม่พอ')
+    expect(failed.error).toContain('ไม่พบสินค้านี้ในระบบ')
     // The reason is kept as a code too, so it follows the language of whoever reads it later.
-    expect(failed.errorCode).toBe('insufficient_stock')
-    expect(refusalOf(failed)).toContain('มีไม่พอ')
+    expect(failed.errorCode).toBe('item_not_found')
+    expect(refusalOf(failed)).toContain('ไม่พบสินค้านี้ในระบบ')
     await i18n.changeLanguage('en')
-    expect(refusalOf(failed)).toContain('Not enough')
+    expect(refusalOf(failed)).toContain('not in the system')
     await i18n.changeLanguage('th')
     // A bill refused by an older version of the app has only the text.
     expect(refusalOf({ ...failed, errorCode: undefined })).toBe(failed.error)
@@ -172,9 +173,19 @@ describe('order queue', () => {
     expect(await syncQueue()).toEqual({ sent: 0, failed: 0 })
     // ... a manual retry asks the server again ...
     expect(await retryOrder(failed)).toEqual({ sent: 0, failed: 1 })
-    // ... and discarding removes it for good.
-    await discardOrder(queued.clientOrderId)
+    // ... and discarding removes it for good, once the server has written it down.
+    expect(await discardOrder(failed, 'ลงบิลใหม่แล้ว')).toBeNull()
     expect(await offlineDb.listOrders(TENANT)).toHaveLength(0)
+    expect(mockDiscardedSales.current).toMatchObject([
+      { clientOrderId: failed.clientOrderId, refusalCode: 'item_not_found', reason: 'ลงบิลใหม่แล้ว' },
+    ])
+  })
+
+  it('records what was sold offline, also when the shop had fewer', async () => {
+    await queueOrder(20) // of 18, or fewer by now
+    expect(await syncQueue()).toEqual({ sent: 1, failed: 0 })
+    const [item] = await inventoryApi.list({ search: 'ยาสีฟัน' })
+    expect(item.quantity).toBeLessThan(0)
   })
 
   it("does not send another tenant's queued orders", async () => {

@@ -124,6 +124,36 @@ describe('backup of the sales waiting to be sent', () => {
     })
   })
 
+  it('carries what the server needs to record a sale as it was, and does without in an old file', async () => {
+    const sale = await queued(1)
+    const offline = {
+      soldAt: sale.createdAt,
+      soldByUserId: crypto.randomUUID(),
+      vatMode: 'Inclusive' as const,
+      vatRatePercent: 7,
+      netAmount: 18,
+    }
+    const request = {
+      ...sale.request,
+      offline,
+      items: sale.request.items.map((item) => ({ ...item, unitPrice: 18 })),
+    }
+    const file = exported([{ ...sale, request }, await queued(1)])
+    // Still the first version of the format, or a device with an older app could not read it.
+    expect(JSON.parse(await file.text())).toMatchObject({ version: 1 })
+    await emptyQueue()
+
+    expect(await restoreQueue(file)).toEqual({ added: 2, alreadyHere: 0 })
+    const [first, second] = useOrderQueue.getState().orders
+    expect(first.request).toEqual(request)
+    expect(second.request.offline).toBeUndefined()
+
+    // A file somebody has worked on.
+    await emptyQueue()
+    const forged = (await file.text()).replace('"netAmount": 18', '"netAmount": -18')
+    await expect(restoreQueue(new Blob([forged]))).rejects.toBeInstanceOf(RestoreError)
+  })
+
   it('refuses a file of another shop, and anything that is not a backup', async () => {
     const file = exported([await queued(1)])
     await emptyQueue()

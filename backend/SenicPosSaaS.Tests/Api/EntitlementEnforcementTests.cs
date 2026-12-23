@@ -475,6 +475,20 @@ public abstract class EnforcementOnTestsBase : EntitlementTestsBase
     }
 
     [Fact]
+    public async Task BillsThrownAway_AreVisibleOnEveryPlan()
+    {
+        var (_, _, owner) = await TenantWithFeaturesAsync();
+
+        (await owner.PostAsJsonAsync("/api/orders/discarded", new
+        {
+            clientOrderId = Guid.NewGuid(), paymentMethod = "Cash", total = 25, reason = "Entered by hand", items = new[] { new { name = "Tea", quantity = 1, unitPrice = 25 } }
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await ProblemAsync(await owner.GetAsync("/api/audit-logs?entityType=OfflineSale"), HttpStatusCode.Forbidden, "feature_not_in_plan");
+        (await owner.GetFromJsonAsync<JsonElement>("/api/orders/discarded")).GetProperty("total").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
     public async Task PushNotifications_NeedTheirFeature_ToRegisterADeviceAndToBeSent()
     {
         var (platform, tenant, owner) = await TenantWithFeaturesAsync();

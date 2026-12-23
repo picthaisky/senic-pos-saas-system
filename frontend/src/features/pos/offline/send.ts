@@ -1,6 +1,6 @@
 import { isSaleRefusal } from '@/lib/api'
 import { ordersApi } from '../api'
-import type { CreateOrder, Order } from '../types'
+import type { Order, OrderRequest } from '../types'
 import { withSendLock } from './send-lock'
 
 /** How long the till waits for the server before the customer may go. */
@@ -16,7 +16,7 @@ export type Answer =
   /** It was not sent: by the time it was its turn there was no need any more. */
   | { kind: 'skipped' }
 
-async function send(request: CreateOrder): Promise<Answer> {
+async function send(request: OrderRequest): Promise<Answer> {
   try {
     const order = await ordersApi.create(request)
     // A page of a hotspot or a proxy can answer 200 as well. Only a bill counts as one.
@@ -44,7 +44,7 @@ interface SendOptions {
  * sale is still on this device and is sent again, which the server recognises by its id.
  */
 export function sendBill(
-  request: CreateOrder,
+  request: OrderRequest,
   { wanted, settle, settleLate }: SendOptions,
 ): Promise<Answer> {
   return new Promise((resolve) => {

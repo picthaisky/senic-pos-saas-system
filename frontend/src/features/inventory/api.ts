@@ -37,10 +37,14 @@ export const inventoryApi = {
 
   remove: (id: string) => api.delete<void>(`/inventory/${id}`),
 
-  /** Sets the item's picture (JPEG, PNG or WebP) and answers with the item. */
-  setImage: (id: string, picture: Blob) => {
+  /**
+   * Sets the item's picture (JPEG, PNG or WebP) and answers with the item. `small` is the same
+   * picture for lists.
+   */
+  setImage: (id: string, picture: Blob, small?: Blob) => {
     const form = new FormData()
     form.append('file', picture, 'picture')
+    if (small) form.append('small', small, 'small')
     return api
       .post<InventoryItem>(`/inventory/${id}/image`, form, {
         headers: { 'Content-Type': 'multipart/form-data' },

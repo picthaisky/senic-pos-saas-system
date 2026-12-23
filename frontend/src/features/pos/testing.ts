@@ -1,6 +1,7 @@
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type { InventoryItem } from '@/features/inventory/types'
-import type { CreateOrder, Order } from './types'
+import type { Bill } from './till-store'
+import type { CreateOrder, DiscardSale, Order, OrderRequest } from './types'
 
 // For tests only: a small server that can misbehave the way real ones do, and a way to open the
 // till as a freshly loaded page. What a browser keeps (IndexedDB, session and local storage) and
@@ -52,8 +53,14 @@ export class TestServer {
   /** By clientOrderId: like the real server, one bill for one id. */
   bills = new Map<string, Order>()
   /** Every request to record a sale, in order. */
-  received: CreateOrder[] = []
+  received: OrderRequest[] = []
   orders: OrderBehaviour[] = ['record']
+  /** What the server's sum has on top of its own prices, such as VAT this device did not know of. */
+  adds = 0
+  /** What was asked to be written down as thrown away. */
+  discards: DiscardSale[] = []
+  /** The answer to that: 200, no answer at all, or a refusal. */
+  discardAnswer: 200 | 'none' | Exclude<OrderBehaviour, string> = 200
   lateMs = 12_000
   /** Before a lookup by barcode answers. */
   lookupMs = 0
@@ -66,6 +73,15 @@ export class TestServer {
     await Promise.resolve()
     const { method, url = '' } = config
     if (method === 'post' && url === '/orders') return this.#order(config)
+    if (method === 'post' && url === '/orders/discarded') {
+      if (this.discardAnswer === 'none') {
+        throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
+      }
+      this.discards.push(JSON.parse(config.data as string) as DiscardSale)
+      if (this.discardAnswer === 200) return reply(config, 200, {})
+      const { status, code, params } = this.discardAnswer
+      return reply(config, status, { status, code, params })
+    }
     if (url.startsWith('/inventory/barcode/')) {
       if (this.lookupMs) await new Promise((done) => setTimeout(done, this.lookupMs))
       if (this.lookupStatus !== 200) return reply(config, this.lookupStatus)
@@ -85,7 +101,7 @@ export class TestServer {
   }
 
   async #order(config: Config) {
-    const request = JSON.parse(config.data as string) as CreateOrder
+    const request = JSON.parse(config.data as string) as OrderRequest
     this.received.push(request)
     const behaviour = this.orders.length > 1 ? this.orders.shift()! : this.orders[0]
     if (typeof behaviour === 'object') {
@@ -94,18 +110,41 @@ export class TestServer {
       return reply(config, status, { status, code, params })
     }
     if (behaviour === 'lose') return new Promise<never>(() => {})
-    const bill = this.bills.get(request.clientOrderId) ?? this.#bill(request)
+    const known = this.bills.get(request.clientOrderId)
+    const refusal = known ? undefined : this.#checkAtTheCounter(request)
+    if (refusal) {
+      if (behaviour === 'record-silently') return new Promise<never>(() => {})
+      if (behaviour === 'record-late') await new Promise((done) => setTimeout(done, this.lateMs))
+      return reply(config, 409, { status: 409, ...refusal })
+    }
+    const bill = known ?? this.#bill(request)
     this.bills.set(request.clientOrderId, bill)
     if (behaviour === 'record-silently') return new Promise<never>(() => {})
     if (behaviour === 'record-late') await new Promise((done) => setTimeout(done, this.lateMs))
     return reply(config, 201, bill)
   }
 
-  #bill(request: CreateOrder): Order {
+  /** Like the real server: only for a sale that says what the cashier saw. */
+  #checkAtTheCounter(request: OrderRequest) {
+    const expected = request.expectedNetAmount
+    if (expected === undefined) return undefined
+    for (const line of request.items) {
+      const item = this.items.find((candidate) => candidate.id === line.inventoryItemId)!
+      if (!item.isActive) return { code: 'item_not_for_sale', params: { name: item.name } }
+    }
+    const { netAmount } = this.#bill(request)
+    return netAmount === expected
+      ? undefined
+      : { code: 'sale_total_changed', params: { expected, netAmount } }
+  }
+
+  #bill(request: OrderRequest): Order {
+    // Like the real server: what the till says counts only when the customer is gone.
+    const offline = request.expectedNetAmount === undefined ? request.offline : undefined
     const total = request.items.reduce((sum, line) => {
       const item = this.items.find((candidate) => candidate.id === line.inventoryItemId)!
-      return sum + item.price * line.quantity - line.discount
-    }, 0)
+      return sum + ((offline && line.unitPrice) ?? item.price) * line.quantity - line.discount
+    }, this.adds)
     return {
       id: `order-${this.bills.size + 1}`,
       orderNumber: `ORD-${this.bills.size + 1}`,
@@ -123,8 +162,9 @@ export class TestServer {
       soldByName: null,
       status: 'Completed',
       paymentMethod: request.paymentMethod,
-      createdAt: new Date().toISOString(),
+      createdAt: offline?.soldAt ?? new Date().toISOString(),
       completedAt: null,
+      cancelReason: null,
       items: [],
     }
   }
@@ -165,7 +205,7 @@ export async function openTill(server: TestServer, userId: string | null = 'u1')
     tillState: () => till.useTillStore.getState(),
     notices: () => page.useTillNotices.getState().notices.map((notice) => notice.kind),
     /** Presses "pay" with what is in the cart. */
-    pay: (changes: Partial<CreateOrder> = {}) => {
+    pay: (changes: Partial<CreateOrder> = {}, vat?: Bill['vat']) => {
       const { lines, clientOrderId } = cartStore.useCartStore.getState()
       return sale.sendSale({
         request: {
@@ -186,6 +226,7 @@ export async function openTill(server: TestServer, userId: string | null = 'u1')
           lines: lines.map(({ name, quantity, unitPrice }) => ({ name, quantity, unitPrice })),
           total: lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0),
         },
+        vat,
       })
     },
   }

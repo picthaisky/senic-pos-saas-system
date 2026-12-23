@@ -2,6 +2,7 @@ import { Ban } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, Modal } from '@/components/ui'
 import type { Order } from '@/features/pos/types'
+import { hasAnyRole, useAuthStore } from '@/stores/auth'
 import { PrintReceiptButton, ReceiptPdfButton } from '@/features/receipt/print'
 import { formatCurrency, formatDateTime, formatNumber } from '@/lib/format'
 import { OrderStatusBadge } from './OrderStatusBadge'
@@ -44,7 +45,15 @@ export function OrderDetailModal({ order, onClose, onCancelOrder }: OrderDetailM
         <dd>
           <OrderStatusBadge status={order.status} />
         </dd>
+        {order.cancelReason && (
+          <>
+            <dt className="text-muted">{t('orders.cancelReason')}</dt>
+            <dd className="wrap-anywhere">{order.cancelReason}</dd>
+          </>
+        )}
       </dl>
+
+      <LateNotes order={order} />
 
       <table className="w-full text-sm">
         <caption className="sr-only">{t('orders.items')}</caption>
@@ -71,7 +80,14 @@ export function OrderDetailModal({ order, onClose, onCancelOrder }: OrderDetailM
                 {line.itemName}
               </th>
               <td className="py-2 text-right tabular-nums">{formatNumber(line.quantity)}</td>
-              <td className="py-2 text-right tabular-nums">{formatCurrency(line.unitPrice)}</td>
+              <td className="py-2 text-right tabular-nums">
+                {formatCurrency(line.unitPrice)}
+                {line.listPrice != null && (
+                  <span className="block text-xs text-muted">
+                    {t('orders.late.listPrice', { price: formatCurrency(line.listPrice) })}
+                  </span>
+                )}
+              </td>
               <td className="py-2 text-right tabular-nums">
                 {formatCurrency(line.subtotal)}
                 {line.discount > 0 && (
@@ -137,5 +153,48 @@ export function OrderDetailModal({ order, onClose, onCancelOrder }: OrderDetailM
         </div>
       )}
     </Modal>
+  )
+}
+
+/** What a person should know about a bill that was sold offline and came later. */
+function LateNotes({ order }: { order: Order }) {
+  const { t } = useTranslation()
+  const isManager = useAuthStore((state) => hasAnyRole(state.user, ['Admin', 'Owner']))
+  if (!order.receivedAt) return null
+
+  const time = formatDateTime(order.receivedAt)
+  const toCheck: string[] = []
+  if (order.deviceSoldAt)
+    toCheck.push(t('orders.late.deviceTime', { time: formatDateTime(order.deviceSoldAt) }))
+  if (order.items.some((line) => line.listPrice != null))
+    toCheck.push(t('orders.late.priceDiffers'))
+  if (order.overDiscountLimitPercent != null)
+    toCheck.push(
+      t('orders.late.overLimit', { percent: formatNumber(order.overDiscountLimitPercent) }),
+    )
+  if (order.customerMissing) toCheck.push(t('orders.late.customerMissing'))
+  if (isManager && order.tillNetAmount != null)
+    toCheck.push(
+      t('orders.late.amountDiffers', {
+        shown: formatCurrency(order.tillNetAmount),
+        recorded: formatCurrency(order.netAmount),
+      }),
+    )
+
+  return (
+    <div className="mb-4 flex flex-col gap-2 text-sm">
+      <p className="text-muted">
+        {order.sentByName
+          ? t('orders.late.receivedBy', { time, name: order.sentByName })
+          : t('orders.late.received', { time })}
+      </p>
+      {toCheck.length > 0 && (
+        <ul className="flex flex-col gap-1 rounded-lg bg-warning-soft px-3 py-2">
+          {toCheck.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

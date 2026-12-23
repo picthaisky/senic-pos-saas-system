@@ -64,6 +64,12 @@ public class OrderRepository : Repository<Order>, IOrderRepository
         return query;
     }
 
+    public async Task<IReadOnlyList<Order>> SoldByAsync(Guid tenantId, Guid userId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default) =>
+        await Filter(_dbSet.AsNoTracking(), tenantId, fromUtc, toUtc, null)
+            .Where(o => o.SoldByUserId == userId)
+            .OrderByDescending(o => o.CreatedAt).ThenBy(o => o.Id)
+            .ToListAsync(cancellationToken);
+
     public async Task<Order?> GetByClientOrderIdAsync(Guid tenantId, Guid clientOrderId, CancellationToken cancellationToken = default)
     {
         return await WithDetails()

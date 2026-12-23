@@ -1,6 +1,6 @@
 import type { InventoryItem } from '@/features/inventory/types'
 import { api } from '@/lib/api'
-import type { CreateOrder, Order } from './types'
+import type { DiscardSale, Order, OrderRequest } from './types'
 
 /**
  * How long a sale's request may stay open. Longer than the till waits (ANSWER_LIMIT_MS): an
@@ -12,8 +12,12 @@ const REQUEST_LIMIT_MS = 60_000
 export const LOOKUP_LIMIT_MS = 3_000
 
 export const ordersApi = {
-  create: (order: CreateOrder) =>
+  create: (order: OrderRequest) =>
     api.post<Order>('/orders', order, { timeout: REQUEST_LIMIT_MS }).then((r) => r.data),
+
+  /** Writes a refused offline bill down as thrown away. Repeating it changes nothing. */
+  discard: (sale: DiscardSale) =>
+    api.post<void>('/orders/discarded', sale, { timeout: REQUEST_LIMIT_MS }),
 }
 
 export const tillItemsApi = {

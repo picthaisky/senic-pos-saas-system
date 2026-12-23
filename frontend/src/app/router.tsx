@@ -6,8 +6,15 @@ import { RequireFeature } from '@/components/layout/NotInPlan'
 import { RouteError } from '@/components/layout/RouteError'
 import { PageSpinner } from '@/components/ui'
 import { RequireAuth, RequireRole, StartRedirect } from '@/features/auth/components/guards'
+import { loadOfficeTexts } from '@/i18n'
 import { LOGIN_PATH, NAV_ITEMS, type NavItem, RECOVERY_PATH, SUPPORT_PATH } from './navigation'
 import { TitledPages } from './page-title'
+
+/** A page whose Thai texts are not in the first file of the app. */
+async function office<T>(page: Promise<T>): Promise<T> {
+  const [loaded] = await Promise.all([page, loadOfficeTexts()])
+  return loaded
+}
 
 // Each page is its own chunk, downloaded the first time the route is opened.
 const pages: Record<string, () => Promise<{ Component: ComponentType }>> = {
@@ -21,7 +28,7 @@ const pages: Record<string, () => Promise<{ Component: ComponentType }>> = {
   '/reports': () =>
     import('@/features/reports/pages/ReportsPage').then((m) => ({ Component: m.ReportsPage })),
   '/inventory': () =>
-    import('@/features/inventory/pages/InventoryPage').then((m) => ({
+    office(import('@/features/inventory/pages/InventoryPage')).then((m) => ({
       Component: m.InventoryPage,
     })),
   '/customers': () =>
@@ -29,11 +36,11 @@ const pages: Record<string, () => Promise<{ Component: ComponentType }>> = {
       Component: m.CustomersPage,
     })),
   '/users': () =>
-    import('@/features/users/pages/UsersPage').then((m) => ({ Component: m.UsersPage })),
+    office(import('@/features/users/pages/UsersPage')).then((m) => ({ Component: m.UsersPage })),
   '/audit': () =>
     import('@/features/audit/pages/AuditPage').then((m) => ({ Component: m.AuditPage })),
   '/settings': () =>
-    import('@/features/shop/pages/ShopSettingsPage').then((m) => ({
+    office(import('@/features/shop/pages/ShopSettingsPage')).then((m) => ({
       Component: m.ShopSettingsPage,
     })),
   '/subscription': () =>

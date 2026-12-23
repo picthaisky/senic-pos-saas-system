@@ -12,6 +12,7 @@ import { startNextSale, useTillStore } from '../till-store'
 import { closeTillUi, focusSearch, usePaymentOpen, useTillUi } from '../till-ui'
 import { useBill } from '../useBill'
 import { useTillKeys } from '../useTillKeys'
+import { AmountRow } from './amounts'
 import { CashReceived } from './CashReceived'
 import { PaymentMethods } from './PaymentMethods'
 import { SaleResult, SaleResultActions } from './SaleResult'
@@ -62,6 +63,7 @@ export function PaymentDialog() {
   const open = usePaymentOpen()
   const outcome = useTillStore((state) => state.outcome)
   const refusal = useTillStore((state) => state.refusal)
+  const reloading = useTillStore((state) => state.reloading)
   const chosen = useCartStore((state) => state.paymentMethod)
   const customerName = useCartStore((state) => state.customerName)
   /** As typed. Only on this screen, until the next sale: not sent, not kept, not printed. */
@@ -70,7 +72,11 @@ export function PaymentDialog() {
   const [confirmingFree, setConfirmingFree] = useState(false)
   const firstMethod = useRef<HTMLInputElement>(null)
   const top = useRef<HTMLDivElement>(null)
-  useStrayTapGuard(`${phase} ${confirmingFree}`, open)
+  // The amount of the refused bill, until it is confirmed again or left.
+  const totalChanged = refusal?.code === 'sale_total_changed'
+  // Until the new prices are here, what is on screen is not yet what will be recorded.
+  const waiting = totalChanged && reloading
+  useStrayTapGuard(`${phase} ${confirmingFree} ${waiting}`, open)
   const online = useNetworkStore((state) => state.online)
   const nextSale = useRef<HTMLButtonElement>(null)
   const backToCart = useRef<HTMLButtonElement>(null)
@@ -86,8 +92,10 @@ export function PaymentDialog() {
   const isShort = change !== null && change < 0
   const lostPoints = bill.blocked === 'points'
   // The same bill would be refused again: only the cart can put that right.
-  const mustChangeCart = refusal?.code === 'insufficient_stock'
-  const canRecord = phase === 'paying' && !bill.blocked && !isShort && !mustChangeCart
+  const itemClosed = refusal?.code === 'item_not_for_sale'
+  const mustChangeCart =
+    refusal?.code === 'insufficient_stock' || refusal?.code === 'discount_over_limit' || itemClosed
+  const canRecord = phase === 'paying' && !bill.blocked && !isShort && !mustChangeCart && !waiting
 
   function record() {
     if (!canRecord) return
@@ -182,14 +190,18 @@ export function PaymentDialog() {
                 aria-keyshortcuts="F9"
                 title="F9"
                 disabled={!canRecord}
-                loading={phase === 'sending'}
+                loading={phase === 'sending' || waiting}
                 onClick={record}
               >
                 {phase === 'sending' ? (
                   t('pos.pay.saving')
+                ) : waiting ? (
+                  t('pos.pay.reloading')
                 ) : (
                   <span className="tabular-nums">
-                    {t('pos.pay.record', { total: formatCurrency(amountDue) })}
+                    {t(totalChanged ? 'pos.pay.confirmTotal' : 'pos.pay.record', {
+                      total: formatCurrency(amountDue),
+                    })}
                   </span>
                 )}
               </Button>
@@ -227,9 +239,32 @@ export function PaymentDialog() {
                     className="flex gap-2.5 rounded-tile bg-danger-soft p-3 text-sm"
                   >
                     <CircleAlert className="size-5 shrink-0 text-danger" aria-hidden="true" />
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <p className="font-semibold text-danger">{refusalText(refusal)}</p>
-                      <p>{t(mustChangeCart ? 'pos.pay.refusedStock' : 'pos.pay.refused')}</p>
+                      <p>
+                        {t(
+                          totalChanged
+                            ? 'pos.pay.refusedTotal'
+                            : itemClosed
+                              ? 'pos.pay.refusedClosed'
+                              : mustChangeCart
+                                ? 'pos.pay.refusedStock'
+                                : 'pos.pay.refused',
+                        )}
+                      </p>
+                      {totalChanged && (
+                        <dl className="mt-2 flex flex-col gap-1">
+                          <AmountRow
+                            label={t('pos.pay.oldTotal')}
+                            value={formatCurrency(Number(refusal.params?.expected))}
+                          />
+                          <AmountRow
+                            strong
+                            label={t('pos.pay.changedTotal')}
+                            value={waiting ? t('pos.pay.reloading') : formatCurrency(amountDue)}
+                          />
+                        </dl>
+                      )}
                     </div>
                   </div>
                 )}

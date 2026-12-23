@@ -181,7 +181,7 @@ async function restore(of: Owner, kept: KeptCart) {
   }
   notify({ kind: 'cartRestored' })
   // The prices may be from before the reload, or from before the weekend.
-  updateLinesFromDevice()
+  void updateLinesFromDevice()
 }
 
 /**
@@ -189,8 +189,8 @@ async function restore(of: Owner, kept: KeptCart) {
  * was downloaded after `freshSince`, an item it does not have is not for sale any more, and its
  * line goes: otherwise the server would refuse the bill again and again without naming the item.
  */
-export function updateLinesFromDevice(freshSince = Infinity) {
-  void loadCatalog().then(({ items, syncedAt }) => {
+export function updateLinesFromDevice(freshSince = Infinity): Promise<void> {
+  return loadCatalog().then(({ items, syncedAt }) => {
     const isFresh = !!syncedAt && Date.parse(syncedAt) >= freshSince
     for (const line of useCartStore.getState().lines) {
       const item = items.find((candidate) => candidate.id === line.inventoryItemId)
