@@ -194,6 +194,30 @@ public class PushApiTests : IClassFixture<ApiFactory>
         payload.GetProperty("body").GetString().Should().Be($"{itemName}: 4 left (reorder point 5)");
     }
 
+    [Theory]
+    [InlineData("th", "สต็อกติดลบ ต้องนับของ", "{0} ติดลบ 2")]
+    [InlineData("en", "Stock below zero", "{0}: -2, please count it")]
+    public async Task StockThatFellBelowZero_IsPushedAsSomethingToCount(string language, string title, string body)
+    {
+        var endpoint = Endpoint();
+        var owner = await _factory.SignInAsync("owner@b.test");
+        await owner.PostAsJsonAsync("/api/push/subscriptions", Subscription(endpoint, language));
+        var name = $"Push item {Guid.NewGuid():N}"[..20];
+        var item = await _factory.AddItemAsync(ApiFactory.TenantB, name, 10, quantity: 1);
+
+        (await owner.PostAsJsonAsync("/api/orders", new
+        {
+            clientOrderId = Guid.NewGuid(),
+            paymentMethod = "Cash",
+            items = new[] { new { inventoryItemId = item.Id, quantity = 3, unitPrice = 10 } },
+            offline = new { soldAt = DateTime.UtcNow.AddMinutes(-10), netAmount = 30 }
+        })).EnsureSuccessStatusCode();
+
+        var payload = (await SentAboutAsync(name, expected: 1, to: endpoint)).Single(s => s.Endpoint == endpoint).Payload;
+        payload.GetProperty("title").GetString().Should().Be(title);
+        payload.GetProperty("body").GetString().Should().Be(string.Format(body, name));
+    }
+
     [Fact]
     public async Task ASubscriptionThePushServiceReportsGone_IsForgotten()
     {

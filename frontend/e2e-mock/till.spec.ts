@@ -116,6 +116,11 @@ test('a sale can be cancelled from its bill, after a question that says no money
   await page.getByRole('button', { name: 'ยกเลิกบิล' }).click()
   await expect(page.getByText(/ระบบไม่ได้คืนเงินให้ลูกค้า/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'เก็บบิลไว้' })).toBeVisible()
+  // Not without a reason: the focus goes to where it is asked for.
+  const reason = page.getByLabel('เหตุผลที่ยกเลิก')
+  await page.getByRole('button', { name: 'ยกเลิกบิล' }).last().click()
+  await expect(reason).toBeFocused()
+  await reason.fill('คิดเงินผิด')
   await page.getByRole('button', { name: 'ยกเลิกบิล' }).last().click()
   await expect(page.getByText(/^ยกเลิกบิล .+ แล้ว$/).first()).toBeVisible()
 })

@@ -7,16 +7,13 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#042f2e" />
-    <meta name="description" content="Senic POS – Multi-tenant POS SaaS" />
-    <script>
-      // Apply the saved theme before first paint (same key as src/stores/theme.ts).
-      try {
-        var t = localStorage.getItem('senic.theme')
-        if (t !== 'light' && t !== 'dark')
-          t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-        document.documentElement.dataset.theme = t
-      } catch (e) {}
-    </script>
+    <meta name="apple-mobile-web-app-title" content="Senic POS" />
+    <meta
+      name="description"
+      content="ระบบขายหน้าร้าน: ขาย รับชำระเงิน พิมพ์ใบเสร็จ ดูยอดขายและสต็อก ขายเงินสดต่อได้เมื่อไม่มีอินเทอร์เน็ต"
+    />
+    <!-- Not a module: it runs before the first paint. A file, because the content policy allows no inline script. -->
+    <script src="/theme-init.js"></script>
     <title>Senic POS</title>
   </head>
   <body>

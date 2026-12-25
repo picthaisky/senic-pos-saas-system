@@ -234,6 +234,7 @@ builder.Services.AddSingleton<ILoginCodeGenerator, LoginCodeGenerator>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IShopSettingsService, ShopSettingsService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddScoped<IDiscardedSaleService, DiscardedSaleService>();
 builder.Services.AddScoped<IInventoryItemService, InventoryItemService>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IEntitlementService, EntitlementService>();

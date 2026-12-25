@@ -45,9 +45,9 @@ https://<pos>/health    ต้องตอบ 200 และ version เป็น
 | ขั้น | ทำอะไร | รันเมื่อ |
 | --- | --- | --- |
 | Prepare | คำนวณ tag `sha-<12>` ตรวจว่าตัวแปรของ Jenkins ครบและถูกรูปแบบ ตัดสินว่า deploy ถูกเปิดหรือไม่ | ทุกครั้ง |
-| Deployment files | `node --test deploy/portainer.test.mjs deploy/compose.test.mjs deploy/jenkins.test.mjs`, `sh -n deploy/jenkins/in-container.sh` และ `docker compose -f deploy/docker-compose.yml config --quiet` | ทุกครั้ง |
+| Deployment files | `node --test deploy/portainer.test.mjs deploy/compose.test.mjs deploy/jenkins.test.mjs deploy/web-headers.test.mjs`, `sh -n deploy/jenkins/in-container.sh` และ `docker compose -f deploy/docker-compose.yml config --quiet` | ทุกครั้ง |
 | Backend | `dotnet test --configuration Release` กับ PostgreSQL 16 ที่สร้างเฉพาะ run นั้นบน network ของ run นั้น แล้วลบทิ้ง | ทุกครั้ง |
-| Frontend | `npm ci`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, `npm run check:bundle` | ทุกครั้ง |
+| Frontend | `npm ci`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, `npm run check:bundle`, `npm run check:pwa` | ทุกครั้ง |
 | Images | build `-api` และ `-web` จากสำเนาของ checkout ที่เก็บไว้ก่อน check ตัวแรกรัน (`docker build --pull`) | ทุกครั้ง |
 | Scan | สแกนทั้ง 2 image ด้วย Trivy | เมื่อเปิด `SCAN_IMAGES` |
 | Publish | push ขึ้น Harbor tag ที่มีแล้วไม่ถูกแทนที่ | เฉพาะ `main` |
@@ -276,7 +276,7 @@ Jenkins รันเฉพาะ `main` การตรวจ branch และ p
 
    ```bash
    cd backend && dotnet test --configuration Release
-   cd frontend && npm ci && npm run lint && npm run format:check && npm test && npm run build && npm run check:bundle
+   cd frontend && npm ci && npm run lint && npm run format:check && npm test && npm run build && npm run check:bundle && npm run check:pwa
    node --test deploy/*.test.mjs
    node deploy/contract-check.mjs        # Integration contract
    ```

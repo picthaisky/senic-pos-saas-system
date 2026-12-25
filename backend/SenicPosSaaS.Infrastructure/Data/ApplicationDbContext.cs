@@ -157,6 +157,10 @@ public class ApplicationDbContext : DbContext
             entity.Property(e => e.VatRatePercent).HasPrecision(5, 2);
             entity.Property(e => e.PointsDiscount).HasPrecision(18, 2);
             entity.Property(e => e.SoldByName).HasMaxLength(200);
+            entity.Property(e => e.CancelReason).HasMaxLength(Order.CancelReasonMaxLength);
+            entity.Property(e => e.SentByName).HasMaxLength(200);
+            entity.Property(e => e.TillNetAmount).HasPrecision(18, 2);
+            entity.Property(e => e.OverDiscountLimitPercent).HasPrecision(5, 2);
 
             entity.HasOne(e => e.Customer)
                 .WithMany(c => c.Orders)
@@ -174,6 +178,7 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<OrderItem>(entity =>
         {
             entity.Property(e => e.UnitCost).HasPrecision(18, 2);
+            entity.Property(e => e.ListPrice).HasPrecision(18, 2);
             entity.HasKey(e => e.Id);
             entity.Property(e => e.UnitPrice).HasPrecision(18, 2);
             entity.Property(e => e.Discount).HasPrecision(18, 2);
@@ -366,6 +371,12 @@ public class ApplicationDbContext : DbContext
             entity.Property(e => e.VatRatePercent).HasPrecision(5, 2);
             entity.Property(e => e.BahtPerPoint).HasPrecision(18, 2);
             entity.Property(e => e.PointValueBaht).HasPrecision(18, 2);
+            // The defaults are for the rows that exist, and for an older version that does not know
+            // the columns. This version always writes its own value ("never generated"): otherwise a
+            // 0 or a false of a new row would be taken for "not set" and become the default.
+            entity.Property(e => e.CashierMaxDiscountPercent).HasPrecision(5, 2)
+                .HasDefaultValue(Domain.Entities.ShopSettings.NoDiscountLimit).ValueGeneratedNever();
+            entity.Property(e => e.CashierSeesOwnSales).HasDefaultValue(true).ValueGeneratedNever();
         });
 
         // Configure AuditLog entity

@@ -11,9 +11,9 @@ public interface IInventoryItemService
     Task<InventoryItemDto?> GetInventoryItemByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<InventoryItemDto?> GetInventoryItemByBarcodeAsync(Guid tenantId, string barcode, CancellationToken cancellationToken = default);
     Task<IEnumerable<InventoryItemDto>> GetInventoryItemsByTenantIdAsync(Guid tenantId, CancellationToken cancellationToken = default);
-    Task<IEnumerable<InventoryItemDto>> SearchInventoryItemsAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, CancellationToken cancellationToken = default);
+    Task<IEnumerable<InventoryItemDto>> SearchInventoryItemsAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, bool negativeStockOnly, CancellationToken cancellationToken = default);
     /// <summary>One page of the search; page and page size are brought into range.</summary>
-    Task<PageDto<InventoryItemDto>> SearchInventoryItemsPageAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, SortSpec? sort, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<PageDto<InventoryItemDto>> SearchInventoryItemsPageAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, bool negativeStockOnly, SortSpec? sort, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> GetCategoriesAsync(Guid tenantId, CancellationToken cancellationToken = default);
     Task<InventoryItemDto?> UpdateInventoryItemAsync(Guid id, UpdateInventoryItemDto dto, CancellationToken cancellationToken = default);
     Task<bool> DeleteInventoryItemAsync(Guid id, CancellationToken cancellationToken = default);

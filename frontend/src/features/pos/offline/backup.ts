@@ -1,5 +1,5 @@
-import { z } from 'zod'
-import { saveFile } from '@/lib/export-csv'
+import { z } from '@/lib/zod'
+import { saveFile } from '@/lib/save-file'
 import { useAuthStore } from '@/stores/auth'
 import { PAYMENT_METHODS } from '../types'
 import { offlineDb, type QueuedOrder } from './db'
@@ -16,13 +16,15 @@ import { protectStorage } from './storage'
 // server from the first device is not sold again from the second.
 
 const FORMAT = 'senic-pos-offline-sales'
+// Stays 1 with the optional fields of a newer app: an older one leaves them out and can still
+// send the sales.
 const VERSION = 1
 /** More than any till could queue; a larger file is not one of ours. */
 const MAX_BYTES = 5 * 1024 * 1024
 const MAX_ORDERS = 2000
 
 // What comes back from a file is checked field by field: it was outside the app, and it is
-// about to be stored and sent. (The server checks every sale again, and sets the prices.)
+// about to be stored and sent. (The server checks every sale again.)
 const text = (max: number) => z.string().max(max)
 const queuedOrder = z.object({
   clientOrderId: z.uuid(),
@@ -33,12 +35,22 @@ const queuedOrder = z.object({
     pointsRedeemed: z.number().int().min(0).optional(),
     notes: text(1000).nullable(),
     clientOrderId: z.uuid(),
+    offline: z
+      .object({
+        soldAt: z.iso.datetime(),
+        soldByUserId: z.uuid().nullable(),
+        vatMode: z.enum(['None', 'Inclusive', 'Exclusive']).nullable(),
+        vatRatePercent: z.number().min(0).max(100).nullable(),
+        netAmount: z.number().min(0).max(1e10),
+      })
+      .optional(),
     items: z
       .array(
         z.object({
           inventoryItemId: z.uuid(),
           quantity: z.number().int().min(1).max(1e6),
           discount: z.number().min(0).max(1e10),
+          unitPrice: z.number().min(0).max(1e10).optional(),
         }),
       )
       .min(1)

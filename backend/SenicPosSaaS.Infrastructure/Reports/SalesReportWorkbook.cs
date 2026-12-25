@@ -44,6 +44,27 @@ public class SalesReportWorkbook : ISalesReportWorkbook
         Line("margin", report.Totals.GrossMarginPercent, Money);
         if (report.Totals.SalesWithoutCost > 0)
             Line("withoutCost", report.Totals.SalesWithoutCost, Money);
+        // Only when there is something to say: most reports have no such bills.
+        var late = report.Late;
+        if (late.OrderCount > 0)
+        {
+            Line("lateBills", late.OrderCount, Whole);
+            Line("lateNet", late.NetSales, Money);
+        }
+        if (late.AfterMonthEnd.OrderCount > 0)
+        {
+            Line("lateMonthBills", late.AfterMonthEnd.OrderCount, Whole);
+            Line("lateMonthNet", late.AfterMonthEnd.NetSales, Money);
+            Line("lateMonthTax", late.AfterMonthEnd.TaxAmount, Money);
+        }
+        if (late.CancelledAfterMonthEnd.OrderCount > 0)
+        {
+            Line("cancelledMonthBills", late.CancelledAfterMonthEnd.OrderCount, Whole);
+            Line("cancelledMonthNet", late.CancelledAfterMonthEnd.NetSales, Money);
+            Line("cancelledMonthTax", late.CancelledAfterMonthEnd.TaxAmount, Money);
+        }
+        if (late.AfterMonthEnd.OrderCount + late.CancelledAfterMonthEnd.OrderCount > 0)
+            summary.Cell(row + 3, 1).Value = text["taxNote"];
         summary.Cell(row + 1, 1).Value = text["note"];
         summary.Cell(row + 2, 1).Value = text["profitNote"];
         summary.Column(1).Width = 38;
@@ -60,8 +81,8 @@ public class SalesReportWorkbook : ISalesReportWorkbook
         Sheet(workbook, text["byCategory"], new[] { text["category"], text["quantity"], text["amount"], text["cost"], text["profit"] }, new[] { 30d, 12, 16, 16, 16 }, new[] { null, Whole, Money, Money, Money },
             report.ByCategory.Select(c => new XLCellValue[] { c.Category ?? text["noCategory"], c.Quantity, c.Amount, OrBlank(c.Cost), OrBlank(c.Profit) }));
 
-        Sheet(workbook, text["byCashier"], new[] { text["cashier"], text["orders"], text["netSales"] }, new[] { 30d, 12, 16 }, new[] { null, Whole, Money },
-            report.ByCashier.Select(c => new XLCellValue[] { c.Name ?? text["unknownCashier"], c.OrderCount, c.NetSales }));
+        Sheet(workbook, text["byCashier"], new[] { text["cashier"], text["orders"], text["netSales"], text["discountsGiven"], text["discountedBills"] }, new[] { 30d, 12, 16, 30, 24 }, new[] { null, Whole, Money, Money, Whole },
+            report.ByCashier.Select(c => new XLCellValue[] { c.Name ?? text["unknownCashier"], c.OrderCount, c.NetSales, c.Discounts, c.DiscountedOrderCount }));
 
         Sheet(workbook, text["byPayment"], new[] { text["payment"], text["orders"], text["netSales"] }, new[] { 24d, 12, 16 }, new[] { null, Whole, Money },
             report.ByPaymentMethod.Select(p => new XLCellValue[] { text[p.PaymentMethod.ToString()], p.OrderCount, p.NetSales }));
@@ -125,6 +146,17 @@ public class SalesReportWorkbook : ISalesReportWorkbook
         ["payment"] = "วิธีชำระเงิน",
         ["noCategory"] = "ไม่มีหมวดหมู่",
         ["unknownCashier"] = "ไม่ระบุ",
+        ["discountsGiven"] = "ส่วนลดที่ให้ (ไม่รวมแต้ม)",
+        ["discountedBills"] = "จำนวนบิลที่ให้ส่วนลด",
+        ["lateBills"] = "บิลที่ส่งหลังวันขาย (รวมอยู่แล้ว)",
+        ["lateNet"] = "ยอดของบิลที่ส่งหลังวันขาย",
+        ["lateMonthBills"] = "บิลที่ส่งหลังสิ้นเดือนที่ขาย",
+        ["lateMonthNet"] = "ยอดของบิลที่ส่งหลังสิ้นเดือนที่ขาย",
+        ["lateMonthTax"] = "VAT ของบิลที่ส่งหลังสิ้นเดือนที่ขาย",
+        ["cancelledMonthBills"] = "บิลที่ยกเลิกหลังสิ้นเดือนที่ขาย",
+        ["cancelledMonthNet"] = "ยอดของบิลที่ยกเลิกหลังสิ้นเดือนที่ขาย",
+        ["cancelledMonthTax"] = "VAT ของบิลที่ยกเลิกหลังสิ้นเดือนที่ขาย",
+        ["taxNote"] = "ถ้ายื่น ภ.พ.30 ของเดือนนั้นแล้ว อาจต้องยื่นเพิ่มเติม ให้ปรึกษาผู้ทำบัญชี",
         [nameof(PaymentMethod.Cash)] = "เงินสด",
         [nameof(PaymentMethod.CreditCard)] = "บัตรเครดิต",
         [nameof(PaymentMethod.DebitCard)] = "บัตรเดบิต",
@@ -163,6 +195,17 @@ public class SalesReportWorkbook : ISalesReportWorkbook
         ["payment"] = "Payment method",
         ["noCategory"] = "No category",
         ["unknownCashier"] = "Not recorded",
+        ["discountsGiven"] = "Discounts given (without points)",
+        ["discountedBills"] = "Bills with a discount",
+        ["lateBills"] = "Bills sent after the day of sale (included)",
+        ["lateNet"] = "Sales of bills sent after the day of sale",
+        ["lateMonthBills"] = "Bills sent after the month of sale",
+        ["lateMonthNet"] = "Sales of bills sent after the month of sale",
+        ["lateMonthTax"] = "VAT of bills sent after the month of sale",
+        ["cancelledMonthBills"] = "Bills cancelled after the month of sale",
+        ["cancelledMonthNet"] = "Amount of bills cancelled after the month of sale",
+        ["cancelledMonthTax"] = "VAT of bills cancelled after the month of sale",
+        ["taxNote"] = "If the VAT return (PP.30) of that month is filed, an additional return may be needed. Ask your accountant.",
         [nameof(PaymentMethod.Cash)] = "Cash",
         [nameof(PaymentMethod.CreditCard)] = "Credit card",
         [nameof(PaymentMethod.DebitCard)] = "Debit card",

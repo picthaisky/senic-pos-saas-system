@@ -1,6 +1,7 @@
 import axios, { type AxiosError } from 'axios'
 import i18n from '@/i18n'
 import { env } from '@/lib/env'
+import { formatDateTime } from '@/lib/format'
 import { type AuthSession, useAuthStore } from '@/stores/auth'
 import { toast } from '@/stores/toast'
 
@@ -161,6 +162,13 @@ export function getProblem(error: unknown): ProblemDetails | undefined {
   return data && typeof data === 'object' ? (data as ProblemDetails) : undefined
 }
 
+/** The values for a sentence. A moment comes as ISO text and is said in the user's way. */
+function sayable(params: ProblemDetails['params'] = {}) {
+  const { time } = params
+  const isMoment = typeof time === 'string' && !Number.isNaN(Date.parse(time))
+  return (isMoment ? { ...params, time: formatDateTime(time) } : params) as never
+}
+
 /**
  * What to tell the user about a failed request, in their language: the sentence for the
  * server's error code when it sent one we know, otherwise `fallback`. The server's own
@@ -171,7 +179,7 @@ export function errorMessage(error: unknown, fallback: string): string {
   if (problem?.code) {
     const key = `errors.${problem.code}`
     // The key comes from the server, so it is outside the keys the compiler knows.
-    if (i18n.exists(key)) return String(i18n.t(key as never, (problem.params ?? {}) as never))
+    if (i18n.exists(key)) return String(i18n.t(key as never, sayable(problem.params)))
   }
   return (i18n.language === 'en' && (problem?.detail || problem?.title)) || fallback
 }
@@ -186,7 +194,7 @@ export function messageForCode(
 ): string | null {
   if (!code) return null
   const key = `errors.${code}`
-  return i18n.exists(key) ? String(i18n.t(key as never, (params ?? {}) as never)) : null
+  return i18n.exists(key) ? String(i18n.t(key as never, sayable(params))) : null
 }
 
 export function getStatus(error: unknown): number | undefined {

@@ -22,4 +22,10 @@ public interface ISalesReportRepository
     Task<IReadOnlyList<ItemSales>> ByItemAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CashierSales>> ByCashierAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PaymentSales>> ByPaymentMethodAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>The sales of the period that were made offline, with the time each reached the server.</summary>
+    Task<IReadOnlyList<LaterChange>> SentLaterAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>The cancelled bills of the period, with the time each was cancelled.</summary>
+    Task<IReadOnlyList<LaterChange>> CancelledAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
 }

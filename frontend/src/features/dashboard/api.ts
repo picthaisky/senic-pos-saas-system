@@ -22,6 +22,8 @@ export interface DashboardSummary {
   orderCount: number
   averageOrderValue: number
   lowStockCount: number
+  /** Items with less than nothing in stock, closed ones too. Absent from an older API. */
+  negativeStockCount?: number
   salesByDay: DailySales[]
   topItems: TopItem[]
 }

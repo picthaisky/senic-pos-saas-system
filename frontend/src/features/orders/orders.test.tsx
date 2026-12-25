@@ -5,6 +5,7 @@ import { useTillStore } from '@/features/pos/till-store'
 import type { Order } from '@/features/pos/types'
 import i18n from '@/i18n'
 import { api } from '@/lib/api'
+import * as csv from '@/lib/export-csv'
 import { formatCurrency, toIsoDate } from '@/lib/format'
 import { renderApp, signIn } from '@/test/render-app'
 
@@ -107,7 +108,15 @@ describe('sales history page', () => {
     ).toBeInTheDocument()
     expect(confirm.getByText(t('orders.noRefund'))).toBeInTheDocument()
     expect(confirm.getByRole('button', { name: t('orders.keepBill') })).toHaveFocus()
+    // Nor without a reason; spaces are none.
+    const reason = confirm.getByLabelText(t('orders.cancelReason'))
+    fireEvent.change(reason, { target: { value: '   ' } })
+    fireEvent.click(confirm.getByRole('button', { name: t('orders.cancelOrder') }))
+    expect(confirm.getByText(t('orders.cancelReasonRequired'))).toBeInTheDocument()
+    expect(reason).toHaveFocus()
     expect(await stockOf()).toBe(stockBefore)
+    fireEvent.change(reason, { target: { value: ' คิดเงินผิด ' } })
+    expect(confirm.queryByText(t('orders.cancelReasonRequired'))).not.toBeInTheDocument()
     fireEvent.click(confirm.getByRole('button', { name: t('orders.cancelOrder') }))
 
     expect(
@@ -119,9 +128,11 @@ describe('sales history page', () => {
     // The points it used are given back, and those it earned are taken away.
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['customers'] })
     invalidate.mockRestore()
-    expect(useTillStore.getState().lastBill).toEqual({ ...order, status: 'Cancelled' })
+    const cancelled = { ...order, status: 'Cancelled', cancelReason: 'คิดเงินผิด' }
+    expect(useTillStore.getState().lastBill).toEqual(cancelled)
     // A cancelled bill cannot be cancelled again, and no longer counts towards the total.
     expect(bill.getByText(t('orders.statuses.Cancelled'))).toBeInTheDocument()
+    expect(bill.getByText(t('orders.cancelReason')).nextSibling).toHaveTextContent(/^คิดเงินผิด$/)
     expect(bill.queryByRole('button', { name: t('orders.cancelOrder') })).not.toBeInTheDocument()
     expect(await stockOf()).toBe(stockBefore + line.quantity)
     const remaining = before.filter((other) => other.id !== order.id)
@@ -139,6 +150,17 @@ describe('sales history page', () => {
 
     await vi.waitFor(() => expect(table().getAllByRole('row')).toHaveLength(2))
     expect(table().getByText(order.orderNumber)).toBeInTheDocument()
+
+    // Read from the server again, the reason is still with the bill, and goes into the export.
+    const [saved] = (await lastWeek()).filter((other) => other.id === order.id)
+    expect(saved.cancelReason).toBe('คิดเงินผิด')
+    const download = vi.spyOn(csv, 'downloadCsv').mockImplementation(() => {})
+    fireEvent.click(screen.getByRole('button', { name: t('common.exportCsv') }))
+    await vi.waitFor(() => expect(download).toHaveBeenCalled())
+    const [, rows, columns] = download.mock.calls[0]
+    const column = columns.find(({ header }) => header === t('orders.cancelReason'))!
+    expect(rows.map((row) => column.value(row))).toEqual(['คิดเงินผิด'])
+    download.mockRestore()
   })
 
   it('does not ask the server for a range that ends before it starts', async () => {

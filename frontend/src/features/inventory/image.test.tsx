@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import i18n from '@/i18n'
 import { renderApp, signIn } from '@/test/render-app'
 import { inventoryApi } from './api'
@@ -26,6 +26,19 @@ async function openEditor() {
 const current = async (id: string) =>
   (await inventoryApi.list()).find((candidate) => candidate.id === id)!
 
+describe('what an item costs the shop', () => {
+  it('is in what the owner and the viewer get, and not in what a cashier gets', async () => {
+    const costs = async () => (await inventoryApi.list()).filter((item) => 'cost' in item).length
+    for (const role of ['Owner', 'Admin', 'Viewer'] as const) {
+      signIn(role)
+      expect(await costs()).toBeGreaterThan(0)
+    }
+    signIn('Cashier')
+    expect((await inventoryApi.list()).length).toBeGreaterThan(0)
+    expect(await costs()).toBe(0)
+  })
+})
+
 describe('the picture of an item', () => {
   it('is sent after the item is saved, and shown in the list', async () => {
     const setImage = vi.spyOn(inventoryApi, 'setImage')
@@ -41,15 +54,51 @@ describe('the picture of an item', () => {
     fireEvent.click(dialog.getByRole('button', { name: t('common.save') }))
 
     expect(await screen.findByText(t('inventory.saved'))).toBeInTheDocument()
-    expect(setImage).toHaveBeenCalledWith(item.id, expect.any(Blob))
+    // No small one: this browser cannot make it.
+    expect(setImage).toHaveBeenCalledWith(item.id, picture, undefined)
     const saved = await current(item.id)
     expect(saved.imageUrl).toMatch(/^\/api\/images\//)
-    // The row of the item now shows it.
+    // The row of the item now shows it, small.
     await waitFor(() => {
       const row = screen.getByText(item.name).closest('tr')!
-      expect(row.querySelector('img')).toHaveAttribute('src', saved.imageUrl)
+      expect(row.querySelector('img')).toHaveAttribute('src', `${saved.imageUrl}?size=small`)
     })
     setImage.mockRestore()
+  })
+
+  it('goes with a small one for lists, and a product card in the till shows that', async () => {
+    const setImage = vi.spyOn(inventoryApi, 'setImage')
+    vi.stubGlobal('createImageBitmap', () =>
+      Promise.resolve({ width: 1600, height: 1200, close: () => {} }),
+    )
+    const context = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ fillRect: () => {}, drawImage: () => {} } as never)
+    // The file says how large it was drawn.
+    const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+      this: HTMLCanvasElement,
+      done,
+    ) {
+      done(new Blob([`${this.width}x${this.height}`], { type: 'image/jpeg' }))
+    })
+    const { item, dialog } = await openEditor()
+    const picture = new File(['picture'], 'photo.png', { type: 'image/png' })
+    fireEvent.change(dialog.getByLabelText(t('inventory.image')), { target: { files: [picture] } })
+    fireEvent.click(dialog.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(setImage).toHaveBeenCalled())
+    const [, full, small] = setImage.mock.calls[0]
+    expect(await full.text()).toBe('800x600')
+    expect(await small!.text()).toBe('320x240')
+    for (const mock of [setImage, context, toBlob]) mock.mockRestore()
+    vi.unstubAllGlobals()
+
+    cleanup()
+    const { imageUrl } = await current(item.id)
+    renderApp('/pos')
+    await waitFor(() =>
+      expect(document.querySelector(`img[src="${imageUrl}?size=small"]`)).toBeInTheDocument(),
+    )
   })
 
   it('can be removed', async () => {

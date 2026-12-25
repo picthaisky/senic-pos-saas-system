@@ -19,6 +19,10 @@ export interface ShopSettings {
   /** Baht off a bill per point used; 0 = points cannot be used as a discount. */
   pointValueBaht: number
   receiptFooter: string | null
+  /** The most discount a cashier may give on a bill, in percent of the goods; 100 = no limit. */
+  cashierMaxDiscountPercent: number
+  /** Cashiers can look up what they sold today. Absent: an older API, where nobody can. */
+  cashierSeesOwnSales?: boolean
 }
 
 /** What the API answers for a shop that has saved nothing yet. */
@@ -33,6 +37,8 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   bahtPerPoint: 0,
   pointValueBaht: 0,
   receiptFooter: null,
+  cashierMaxDiscountPercent: 100,
+  cashierSeesOwnSales: true,
 }
 
 // The till must price a sale while offline, so the last settings seen are kept on the device.
@@ -57,7 +63,15 @@ function remember(tenantId: string | undefined, settings: ShopSettings) {
 }
 
 export const shopApi = {
-  get: () => api.get<ShopSettings>('/shop-settings').then((r) => r.data),
+  get: () =>
+    api
+      .get<Partial<ShopSettings>>('/shop-settings')
+      // An older API does not know every setting.
+      .then((r): ShopSettings => ({
+        ...DEFAULT_SHOP_SETTINGS,
+        cashierSeesOwnSales: undefined,
+        ...r.data,
+      })),
   update: (settings: ShopSettings) =>
     api.put<ShopSettings>('/shop-settings', settings).then((r) => r.data),
 }

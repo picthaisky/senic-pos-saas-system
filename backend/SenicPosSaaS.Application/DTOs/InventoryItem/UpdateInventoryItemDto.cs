@@ -6,6 +6,7 @@ public class UpdateInventoryItemDto
     public string? Description { get; set; }
     public decimal? Price { get; set; }
     public decimal? Cost { get; set; }
+    /// <summary>What was counted on the shelf; replaces the stock on record. Null leaves it as it is.</summary>
     public int? Quantity { get; set; }
     public int? MinimumStock { get; set; }
     public string? Category { get; set; }

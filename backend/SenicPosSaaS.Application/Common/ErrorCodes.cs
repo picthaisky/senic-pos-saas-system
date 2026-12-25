@@ -16,6 +16,12 @@ public static class ErrorCodes
     public const string ItemNotFound = "item_not_found";
     /// <summary>params: name, available</summary>
     public const string InsufficientStock = "insufficient_stock";
+    // The bill would not come to what the cashier saw; nothing was saved.
+    /// <summary>params: expected, netAmount, totalAmount, discountAmount, pointsDiscount, taxAmount</summary>
+    public const string SaleTotalChanged = "sale_total_changed";
+    // The item was closed for sale after the till loaded it.
+    /// <summary>params: name</summary>
+    public const string ItemNotForSale = "item_not_for_sale";
     public const string BillDiscountNegative = "bill_discount_negative";
     public const string BillDiscountTooLarge = "bill_discount_too_large";
     /// <summary>params: name</summary>
@@ -26,6 +32,18 @@ public static class ErrorCodes
     public const string PointsLeaveNothing = "points_leave_nothing";
     /// <summary>params: balance</summary>
     public const string NotEnoughPoints = "not_enough_points";
+    // Points are only spent while the server can check the balance.
+    public const string PointsOffline = "points_offline";
+    // Line and bill discounts together are more than a cashier may give.
+    /// <summary>params: discount, percent, max</summary>
+    public const string DiscountOverLimit = "discount_over_limit";
+    // A manager wanted to throw away a bill that is a sale already.
+    /// <summary>params: number</summary>
+    public const string SaleAlreadyRecorded = "sale_already_recorded";
+    // A copy of a bill that a manager has thrown away.
+    /// <summary>params: name, time</summary>
+    public const string SaleDiscarded = "sale_discarded";
+    public const string OwnSalesHidden = "own_sales_hidden";
     public const string SaleBusy = "sale_busy";
     public const string CancelBusy = "cancel_busy";
     public const string PointsBusy = "points_busy";
@@ -94,6 +112,7 @@ public static class ErrorCodes
 
     // Items
     public const string ItemHasSales = "item_has_sales";
+    public const string QuantityNegative = "quantity_negative";
 
     // Item pictures
     public const string ImageType = "image_type";

@@ -4,6 +4,7 @@
     "tagline": "Point of sale"
   },
   "common": {
+    "unknownUser": "Deleted user",
     "loading": "Loading…",
     "close": "Close",
     "cancel": "Cancel",
@@ -17,6 +18,8 @@
     "error": "Something went wrong. Please try again.",
     "loadFailed": "Could not load the data",
     "exportCsv": "Export CSV",
+    "fileReady": "Your file is ready",
+    "shareFile": "Save or share",
     "exportFailed": "The export failed. Please try again."
   },
   "validation": {
@@ -151,7 +154,9 @@
     "topItemsNote": "After line discounts, before bill discounts",
     "pieces": "{{number}} pcs",
     "showTable": "Show as table",
-    "showChart": "Show as chart"
+    "showChart": "Show as chart",
+    "negativeStock": "{{number}} items have stock below zero. Count them.",
+    "viewNegativeStock": "View items to count"
   },
   "inventory": {
     "addItem": "Add item",
@@ -189,7 +194,10 @@
     "allStatuses": "All statuses",
     "left": "{{number}} in stock",
     "lowLeft": "Low stock, {{number}} left",
-    "outOfStock": "Out of stock"
+    "outOfStock": "Out of stock",
+    "negativeLeft": "{{number}} below zero, count it",
+    "negativeStock": "Stock below zero",
+    "countHint": "Send the waiting bills of every device before you count"
   },
   "customers": {
     "addCustomer": "Add customer",
@@ -291,7 +299,6 @@
   "audit": {
     "time": "Time",
     "user": "By",
-    "unknownUser": "Deleted user",
     "byPlatform": "Service provider",
     "noLimit": "no limit",
     "action": "Action",
@@ -317,11 +324,22 @@
       "Tenant": "Shop details at the provider",
       "TenantEntitlement": "Plan",
       "OwnerRecovery": "Password recovery link for an owner",
-      "SupportSession": "Read-only visit by the service provider"
+      "SupportSession": "Read-only visit by the service provider",
+      "OfflineSale": "Discarded offline bill"
     },
     "fieldsOf": {
       "TenantEntitlement": {
         "status": "Plan status"
+      },
+      "OfflineSale": {
+        "total": "Amount the device reported",
+        "soldAt": "Sold",
+        "soldBy": "Sold by",
+        "paymentMethod": "Paid by",
+        "discountAmount": "Bill discount",
+        "items": "Items",
+        "refusalCode": "Refused because",
+        "reason": "Why it was discarded"
       }
     },
     "fields": {
@@ -356,6 +374,7 @@
       "ownerEmail": "Owner's email",
       "loginCode": "Shop code",
       "reason": "Reason",
+      "cancelReason": "Reason for cancelling",
       "expiresAt": "Link works until",
       "usedAt": "Link used",
       "sessionExpiresAt": "Visit ends",
@@ -365,7 +384,9 @@
       "validUntil": "Paid until",
       "blockAfter": "Blocked after",
       "limits": "Limits",
-      "features": "Features"
+      "features": "Features",
+      "cashierMaxDiscountPercent": "Most discount for cashiers (%)",
+      "cashierSeesOwnSales": "Cashiers see their own sales"
     },
     "values": {
       "None": "No VAT",
@@ -471,7 +492,14 @@
     "saved": "Settings saved",
     "pointValueBaht": "Baht off per point used",
     "pointValueOff": "0 = points cannot be used as a discount",
-    "pointValueExample": "100 points take {{amount}} off"
+    "pointValueExample": "100 points take {{amount}} off",
+    "cashiers": "Cashiers",
+    "cashierMaxDiscount": "Most discount a cashier may give (%)",
+    "cashierMaxDiscountOff": "100 = no limit. We suggest 10.",
+    "cashierMaxDiscountExample": "On a bill of 1,000 baht: at most {{amount}} off",
+    "cashierMaxDiscountNote": "All discounts of a bill together, without points. Admins and owners are not limited. A bill sold offline is never refused; if it is over the limit, the bill says so.",
+    "cashierSeesOwnSales": "Let cashiers see their own sales of today",
+    "cashierSeesOwnSalesHint": "Switch this off if the cash is to be counted without knowing the figure first"
   },
   "pos": {
     "noResults": "No items match “{{query}}”",
@@ -584,7 +612,9 @@
       "customerPoints": "Customer · {{points}} points",
       "usePoints": "Use points",
       "useMaxPoints": "Use the maximum: {{points}} points ({{amount}} off)",
-      "pointsCut": "Up to {{max}} points. The bill must leave something to pay."
+      "pointsCut": "Up to {{max}} points. The bill must leave something to pay.",
+      "discountLimit": "At most {{max}} off ({{percent}}%)",
+      "overDiscountLimit": "The discounts are over the limit for cashiers: at most {{max}} off ({{percent}}%)"
     },
     "customers": {
       "search": "Search name or phone",
@@ -605,6 +635,12 @@
       "customer": "Customer: {{name}}",
       "refused": "The sale was not recorded. The items are still in the cart.",
       "refusedStock": "The sale was not recorded. Go back to the cart and change the quantity.",
+      "refusedClosed": "The sale was not recorded. Go back to the cart to check it, and tell the customer the new total.",
+      "refusedTotal": "The sale was not recorded. Tell the customer the new total before you confirm.",
+      "oldTotal": "Old total",
+      "changedTotal": "New total",
+      "reloading": "Loading the latest prices…",
+      "confirmTotal": "Confirm new total {{total}}",
       "fewerPoints": "The chosen points can no longer be used",
       "newTotal": "The total is now {{total}}. Go back to the cart to check it, and tell the customer before recording.",
       "note": {
@@ -668,7 +704,20 @@
     "showMonth": "Show the last 30 days",
     "emptyStatus": "No bills with this status in this period",
     "keepBill": "Keep the bill",
-    "noRefund": "This app does not refund the customer. Your shop has to return the money."
+    "noRefund": "This app does not refund the customer. Your shop has to return the money.",
+    "cancelReason": "Reason for cancelling",
+    "cancelReasonHint": "For example: wrong amount, or the customer changed their mind",
+    "cancelReasonRequired": "Enter a reason for cancelling",
+    "late": {
+      "received": "Sent to the system {{time}}",
+      "receivedBy": "Sent to the system {{time}} by {{name}}",
+      "deviceTime": "The clock of the till said {{time}}, which cannot be right. The time the bill arrived is used instead.",
+      "priceDiffers": "Sold at a price other than the one in the system",
+      "listPrice": "In the system {{price}}",
+      "overLimit": "The discounts were over the {{percent}}% limit when the bill arrived",
+      "customerMissing": "The customer of this bill is no longer in the system, so no points were given",
+      "amountDiffers": "The till showed {{shown}}, but {{recorded}} was recorded. Please check."
+    }
   },
   "payment": {
     "Cash": "Cash",
@@ -721,7 +770,7 @@
     "syncRefused_other": "The server did not accept {{count}} sales. Please review them.",
     "discard": "Discard",
     "discardTitle": "Discard sale",
-    "discardConfirm": "This sale will not be recorded anywhere and cannot be recovered. Discard it?",
+    "discardConfirm": "This bill of {{total}} will not be recorded as a sale. The system keeps who discarded it, when, and why.",
     "askManager": "This sale has happened. Ask the owner or an administrator to check it.",
     "differences": {
       "title": "Bills whose amount differs from the sale",
@@ -762,23 +811,66 @@
       "title": "Backup to send from another device",
       "hint": "If this device breaks with sales still waiting, the backup file can be opened on another device of the shop to send them. A sale that was already sent is not sold again.",
       "save": "Save a backup file"
+    },
+    "discardReason": "Reason for discarding",
+    "discardReasonHint": "For example: entered again, or the customer was refunded",
+    "discardReasonRequired": "Enter the reason for discarding",
+    "discardNeedsServer": "Connect to the internet to discard a bill. The bill is still on this device.",
+    "discarded": "Bill discarded and the reason recorded",
+    "discardedList": {
+      "title": "Discarded offline bills",
+      "note": "Amounts as the device reported them. Not in the sales figures, and no stock was taken.",
+      "empty": "No offline bills were discarded",
+      "soldAt": "Sold {{time}}",
+      "soldBy": "Sold {{time}} by {{name}}",
+      "discardedBy": "Discarded {{time}} by {{name}}",
+      "refusal": "Refused because",
+      "reason": "Why it was discarded"
+    },
+    "refusals": {
+      "insufficient_stock": "Not enough stock",
+      "item_not_found": "An item is not in the system",
+      "customer_not_found": "The customer is not in the system",
+      "item_not_for_sale": "An item is closed for sale",
+      "points_offline": "Points were used offline",
+      "sale_discarded": "Already discarded before"
     }
   },
   "pwa": {
     "updateAvailable": "A new version is ready",
     "updateAfterSale": "A new version is ready. Finish this sale first, then update.",
-    "reload": "Update",
-    "install": "Install app"
+    "reload": "Update now",
+    "install": "Install the app"
+  },
+  "install": {
+    "done": "Installed. Next time, open Senic POS from its icon.",
+    "later": "You can install it later: “Install the app” is in the menu.",
+    "beforeSelling": {
+      "title": "Install the app before you start selling",
+      "body": "Sales made without internet are kept in this browser. They can be lost if it is not opened for several days or its data is cleared."
+    },
+    "waiting": {
+      "title": "Send the waiting sales before you install",
+      "body_one": "{{count}} sale is waiting to be sent from this browser. The installed app cannot see it.",
+      "body_other": "{{count}} sales are waiting to be sent from this browser. The installed app cannot see them.",
+      "signIn_one": "{{count}} sale is waiting to be sent from this browser. Sign in to send it first, then install.",
+      "signIn_other": "{{count}} sales are waiting to be sent from this browser. Sign in to send them first, then install.",
+      "notSeller_one": "{{count}} sale is waiting to be sent from this browser. Someone who may sell has to sign in on this device and send it first, then install.",
+      "notSeller_other": "{{count}} sales are waiting to be sent from this browser. Someone who may sell has to sign in on this device and send them first, then install.",
+      "show": "Show the waiting sales"
+    }
   },
   "realtime": {
-    "lowStock": "{{name}} is running low: {{quantity}} left"
+    "lowStock": "{{name}} is running low: {{quantity}} left",
+    "negativeStock": "{{name}} is {{quantity}} below zero. Count it."
   },
   "push": {
     "turnOn": "Turn on notifications on this device",
     "turnOff": "Turn off notifications on this device",
     "enabled": "Notifications are on. This device will be told when stock runs low.",
     "disabled": "Notifications are off on this device",
-    "blocked": "The browser is blocking notifications for this site. Allow them in the browser settings."
+    "blocked": "The browser is blocking notifications for this site. Allow them in the browser settings.",
+    "installFirst": "On iPhone and iPad, install the app first, then turn on notifications in it."
   },
   "reports": {
     "download": "Download .xlsx",
@@ -822,12 +914,25 @@
     "cancelNote": "Cancelling a bill later lowers the figures of the day it was sold.",
     "onlyNoCost": "Without a cost only",
     "noneWithoutCost": "No item lacks a cost for all its sales in this period. Some items were partly sold before their cost was entered.",
-    "noneMissing": "Every item sold in this period has a cost"
+    "noneMissing": "Every item sold in this period has a cost",
+    "givenDiscounts": "Discounts given (without points)",
+    "discountedBills_one": "{{number}} bill",
+    "discountedBills_other": "{{number}} bills",
+    "late": {
+      "title": "Bills sent after the day of sale",
+      "included": "Includes {{count}} bills sent after the day of sale, {{amount}}",
+      "afterMonth": "Arrived after the end of the month of sale: {{count}}, {{amount}}, VAT {{tax}}",
+      "cancelled": "Cancelled after the end of the month of sale: {{count}}, {{amount}}, VAT {{tax}}",
+      "vat": "If the VAT return (PP.30) of that month is filed, an additional one may be needed. Ask your accountant.",
+      "note": "A bill sold offline counts on the day of the sale, not the day it was sent. Bills still waiting on a device are not in this report."
+    }
   },
   "errors": {
     "customer_not_found": "The chosen customer was not found. Choose again.",
-    "item_not_found": "An item on the bill was not found. It may have been deleted.",
+    "item_not_found": "This item is not in the system. It may have been deleted after the sale.",
     "insufficient_stock": "Not enough {{name}} ({{available}} left)",
+    "sale_total_changed": "The total has changed: a price or a shop setting was just edited",
+    "item_not_for_sale": "{{name}} is no longer for sale",
     "bill_discount_negative": "The bill discount cannot be negative",
     "bill_discount_too_large": "The bill discount is more than the total of the items",
     "line_discount_invalid": "The discount on {{name}} must be between 0 and the amount of the line",
@@ -874,7 +979,13 @@
     "subscription_inactive": "The shop's plan does not allow it to be used at the moment. Please contact your provider.",
     "user_limit_reached": "The shop's plan allows {{limit}} active users. Deactivate a user or change plan.",
     "product_limit_reached": "The shop's plan allows {{limit}} items. Delete items or change plan.",
-    "feature_not_in_plan": "The shop's plan does not include this feature"
+    "feature_not_in_plan": "The shop's plan does not include this feature",
+    "points_offline": "A bill sold offline cannot use points as a discount",
+    "discount_over_limit": "The discounts of {{discount, currency(THB)}} are over the limit of {{percent}}% (at most {{max, currency(THB)}}). Lower them, or let the owner make the sale.",
+    "sale_already_recorded": "This bill is already recorded as {{number}}",
+    "sale_discarded": "{{name}} discarded this bill on {{time}}, so it is not recorded",
+    "own_sales_hidden": "The owner has switched off looking up your own sales",
+    "quantity_negative": "The quantity cannot be negative"
   },
   "import": {
     "open": "Import from a file",
@@ -942,5 +1053,21 @@
     "offlineSeller": "This page needs the internet. You can still sell.",
     "offline": "This page needs the internet. Check the connection and try again.",
     "goToTill": "Go to the till"
+  },
+  "ownSales": {
+    "title": "My sales today",
+    "note": "Figures from the recorded bills, not a count of the cash",
+    "total": "Net sales",
+    "count_one": "{{bills}} bill",
+    "count_other": "{{bills}} bills",
+    "cancelled": "{{count}} cancelled, not counted",
+    "waiting": "Waiting to be sent: {{count}}, {{amount}}",
+    "waitingNote": "Not in the figures above yet",
+    "offline": "Connect to the internet to see the recorded sales",
+    "byMethod": "Sales by payment method",
+    "bills": "Bills of today",
+    "latest": "The latest {{shown}} bills",
+    "empty": "You have not sold anything today",
+    "pdfNamed": "Receipt {{number}} (PDF)"
   }
 }

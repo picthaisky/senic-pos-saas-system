@@ -15,10 +15,14 @@ export const AUDIT_ENTITY_TYPES = [
   'TenantEntitlement',
   'OwnerRecovery',
   'SupportSession',
+  // A refused offline bill that a manager threw away. It never was a bill of the shop.
+  'OfflineSale',
 ] as const
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number]
 
-export type AuditValue = string | number | boolean | null
+/** The lines of a discarded offline bill come as a list. */
+export type AuditValue =
+  string | number | boolean | null | { name: string; quantity: number; unitPrice: number }[]
 
 export interface AuditEntry {
   id: string

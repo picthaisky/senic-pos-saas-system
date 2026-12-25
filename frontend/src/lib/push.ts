@@ -1,3 +1,4 @@
+import { installPlaceOf } from '@/components/install/place'
 import { api, getStatus } from '@/lib/api'
 
 // Web Push: notifications that arrive even when the app is closed. The service worker shows
@@ -6,11 +7,12 @@ import { api, getStatus } from '@/lib/api'
 
 /**
  * - `unsupported`: this browser cannot do it, or no service worker is running (e.g. `npm run dev`)
+ * - `install-first`: an iPhone or iPad, which allows it only in the app on its home screen
  * - `unavailable`: the server has no push keys configured
  * - `blocked`: the user denied notifications for this site in the browser
  * - `off` / `on`: whether this browser is subscribed
  */
-export type PushState = 'unsupported' | 'unavailable' | 'blocked' | 'off' | 'on'
+export type PushState = 'unsupported' | 'install-first' | 'unavailable' | 'blocked' | 'off' | 'on'
 
 function registration(): Promise<ServiceWorkerRegistration | undefined> {
   const supported =
@@ -46,7 +48,10 @@ function register(subscription: PushSubscription, language: string) {
 
 export async function getPushState(): Promise<PushState> {
   const reg = await registration()
-  if (!reg) return 'unsupported'
+  if (!reg) {
+    const onApple = installPlaceOf(navigator).startsWith('ios-')
+    return onApple && (await fetchPublicKey()) !== null ? 'install-first' : 'unsupported'
+  }
   // Checked first: with push turned off on the server there is nothing to offer, whatever the
   // browser's permission says.
   if ((await fetchPublicKey()) === null) return 'unavailable'

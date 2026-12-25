@@ -10,6 +10,12 @@ namespace SenicPosSaaS.Domain.Entities;
 /// </summary>
 public class AuditLog : TenantEntity
 {
+    /// <summary>
+    /// <see cref="EntityType"/> of a bill made offline that a manager threw away instead of
+    /// sending; <see cref="EntityId"/> is its clientOrderId. Not an entity of its own.
+    /// </summary>
+    public const string OfflineSale = "OfflineSale";
+
     /// <summary>Who made the change. <see cref="Guid.Empty"/> when it was not a user of the shop (see <see cref="Actor"/>).</summary>
     public Guid UserId { get; set; }
     /// <summary>

@@ -1,6 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router'
+import { FileReady } from '@/components/FileReady'
+import { InstallGuide } from '@/components/install/InstallGuide'
 import { PwaUpdatePrompt } from '@/components/PwaPrompt'
 import { Toaster } from '@/components/ui'
 import { refreshSession } from '@/lib/api'
@@ -37,6 +39,8 @@ export function App() {
       <RouterProvider router={router} />
       <Toaster />
       <PwaUpdatePrompt />
+      <InstallGuide />
+      <FileReady />
     </QueryClientProvider>
   )
 }

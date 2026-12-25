@@ -51,6 +51,8 @@ jobs:
       - run: npm run build
       # After the build: the app must stay within its size budget (scripts/check-bundle.mjs).
       - run: npm run check:bundle
+      # Its manifest, icons and pictures are what a phone needs to install it (scripts/check-pwa.mjs).
+      - run: npm run check:pwa
 
   contract:
     name: Integration contract
@@ -79,7 +81,7 @@ jobs:
       - name: Test the Portainer script and the stack file
         # compose.test.mjs reads the stack through `docker compose config`: which networks the API
         # trusts for X-Forwarded-For, and that the integration port is never published.
-        run: node --test deploy/portainer.test.mjs deploy/compose.test.mjs deploy/jenkins.test.mjs
+        run: node --test deploy/portainer.test.mjs deploy/compose.test.mjs deploy/jenkins.test.mjs deploy/web-headers.test.mjs
 
       - name: Validate the stack file
         # Placeholder values: this checks the syntax and that the required variables are wired.

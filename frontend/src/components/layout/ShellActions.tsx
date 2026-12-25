@@ -68,7 +68,7 @@ function WaitingSales() {
     // The button is the till's own; here it only gets the shape of the chip beside it.
     <div className="contents [&>button]:h-11 [&>button]:rounded-full [&>button]:bg-warning-soft [&>button]:text-warning">
       <Suspense>
-        <OfflineQueueButton />
+        <OfflineQueueButton inShell />
       </Suspense>
     </div>
   )

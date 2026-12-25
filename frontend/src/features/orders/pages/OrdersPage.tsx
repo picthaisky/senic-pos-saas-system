@@ -1,5 +1,5 @@
-import { Download, Eye } from 'lucide-react'
-import { useState } from 'react'
+import { Download, Eye, FileX2 } from 'lucide-react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NoSalesIllustration } from '@/components/illustrations'
 import {
@@ -9,6 +9,7 @@ import {
   ConfirmDialog,
   DataTable,
   EmptyState,
+  Input,
   PageHeader,
   Pagination,
   PHONE_QUERY,
@@ -37,9 +38,13 @@ import { formatCurrency, formatDateTime, formatIsoDay, formatNumber, toIsoDate }
 import { clampPage } from '@/lib/paging'
 import { hasAnyRole, useAuthStore } from '@/stores/auth'
 import { toast } from '@/stores/toast'
-import { ordersApi, useCancelOrder, useOrdersPage } from '../api'
+import { CANCEL_REASON_MAX, ordersApi, useCancelOrder, useOrdersPage } from '../api'
 import { OrderDetailModal } from '../components/OrderDetailModal'
 import { OrderStatusBadge } from '../components/OrderStatusBadge'
+
+const DiscardedSalesModal = lazy(() =>
+  import('../components/DiscardedSalesModal').then((m) => ({ default: m.DiscardedSalesModal })),
+)
 
 /** What the till can produce today; the API knows more statuses, shown if they ever appear. */
 const STATUS_FILTERS: readonly OrderStatus[] = ['Completed', 'Cancelled']
@@ -59,7 +64,11 @@ export function OrdersPage() {
   /** The open bill. Kept here and not looked up in the list, which it may have left since. */
   const [viewing, setViewing] = useState<Order | null>(null)
   const [cancelling, setCancelling] = useState<Order | null>(null)
+  const [reason, setReason] = useState('')
+  const [reasonMissing, setReasonMissing] = useState(false)
+  const reasonField = useRef<HTMLInputElement>(null)
   const [exporting, setExporting] = useState(false)
+  const [showingDiscarded, setShowingDiscarded] = useState(false)
 
   // An emptied or reversed range is not sent: the last good list stays on screen.
   const validRange = isComplete(period)
@@ -78,21 +87,36 @@ export function OrdersPage() {
 
   function confirmCancel() {
     if (!cancelling) return
-    cancel.mutate(cancelling.id, {
-      onSuccess: () => {
-        toast.success(t('orders.cancelled', { number: cancelling.orderNumber }))
-        // The bill stays open with its new status, also when the list no longer shows it.
-        setViewing({ ...cancelling, status: 'Cancelled' })
-        setCancelling(null)
+    const cancelReason = reason.trim()
+    if (!cancelReason) {
+      setReasonMissing(true)
+      reasonField.current?.focus()
+      return
+    }
+    cancel.mutate(
+      { id: cancelling.id, reason: cancelReason },
+      {
+        onSuccess: () => {
+          toast.success(t('orders.cancelled', { number: cancelling.orderNumber }))
+          // The bill stays open with its new status, also when the list no longer shows it.
+          setViewing({ ...cancelling, status: 'Cancelled', cancelReason })
+          endQuestion()
+        },
       },
-    })
+    )
+  }
+
+  function endQuestion() {
+    setCancelling(null)
+    setReason('')
+    setReasonMissing(false)
   }
 
   function closeQuestion() {
     // Once it is sent there is no way back: the answer must be seen.
     if (cancel.isPending) return
     cancel.reset()
-    setCancelling(null)
+    endQuestion()
   }
 
   /** Exports every bill matching the filters, not just the visible page. */
@@ -112,6 +136,7 @@ export function OrdersPage() {
       { header: t('orders.tax'), value: (order) => order.taxAmount },
       { header: t('pos.total'), value: (order) => order.netAmount },
       { header: t('orders.status'), value: (order) => t(`orders.statuses.${order.status}`) },
+      { header: t('orders.cancelReason'), value: (order) => order.cancelReason ?? '' },
     ]
     setExporting(true)
     try {
@@ -226,7 +251,23 @@ export function OrdersPage() {
         ) : (
           validRange && <Skeleton className="min-h-80" />
         )}
+        {canCancel && (
+          <Button
+            variant="ghost"
+            className="-mx-2 mt-2 px-2 text-sm"
+            onClick={() => setShowingDiscarded(true)}
+          >
+            <FileX2 className="size-4" aria-hidden="true" />
+            {t('offline.discardedList.title')}
+          </Button>
+        )}
       </Card>
+
+      {showingDiscarded && (
+        <Suspense>
+          <DiscardedSalesModal onClose={() => setShowingDiscarded(false)} />
+        </Suspense>
+      )}
 
       {viewing && (
         <OrderDetailModal
@@ -257,6 +298,18 @@ export function OrdersPage() {
             })}
           </p>
           <p className="font-medium">{t('orders.noRefund')}</p>
+          <Input
+            ref={reasonField}
+            label={t('orders.cancelReason')}
+            hint={t('orders.cancelReasonHint')}
+            error={reasonMissing && !reason.trim() ? t('orders.cancelReasonRequired') : undefined}
+            required
+            maxLength={CANCEL_REASON_MAX}
+            autoComplete="off"
+            disabled={cancel.isPending}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
           <FormError
             message={cancel.isError ? errorMessage(cancel.error, t('common.error')) : null}
           />

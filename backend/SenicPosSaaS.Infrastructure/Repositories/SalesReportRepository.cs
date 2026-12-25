@@ -103,9 +103,49 @@ public class SalesReportRepository : ISalesReportRepository
         var rows = await Sales(tenantId, fromUtc, toUtc)
             .GroupBy(o => o.SoldByUserId)
             // The name as it was on the latest of the bills (names are text, so "latest" is the greatest).
-            .Select(g => new { UserId = g.Key, Name = g.Max(o => o.SoldByName), Count = g.Count(), Net = g.Sum(o => o.NetAmount) })
+            .Select(g => new { UserId = g.Key, Name = g.Max(o => o.SoldByName), Count = g.Count(), Net = g.Sum(o => o.NetAmount), BillDiscounts = g.Sum(o => o.DiscountAmount) })
             .ToListAsync(cancellationToken);
-        return rows.Select(r => new CashierSales(r.UserId, r.Name, r.Count, r.Net)).ToList();
+
+        // Joins for the lines, like in ByItemAsync, and only over the lines that have a discount.
+        var discountedLines =
+            from line in _context.Set<OrderItem>().AsNoTracking()
+            join bill in Sales(tenantId, fromUtc, toUtc) on line.OrderId equals bill.Id
+            where line.Discount > 0
+            select new { line.OrderId, line.Discount, bill.SoldByUserId };
+        var lineDiscounts = await discountedLines
+            .GroupBy(l => l.SoldByUserId)
+            .Select(g => new { UserId = g.Key, Amount = g.Sum(l => l.Discount) })
+            .ToListAsync(cancellationToken);
+        var discountedBills = await Sales(tenantId, fromUtc, toUtc)
+            .Where(o => o.DiscountAmount > 0 || discountedLines.Any(l => l.OrderId == o.Id))
+            .GroupBy(o => o.SoldByUserId)
+            .Select(g => new { UserId = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        // Lists, not dictionaries: the seller of an old bill is null.
+        return rows.Select(r => new CashierSales(
+            r.UserId, r.Name, r.Count, r.Net,
+            r.BillDiscounts + (lineDiscounts.SingleOrDefault(l => l.UserId == r.UserId)?.Amount ?? 0),
+            discountedBills.SingleOrDefault(d => d.UserId == r.UserId)?.Count ?? 0)).ToList();
+    }
+
+    public async Task<IReadOnlyList<LaterChange>> SentLaterAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
+    {
+        var rows = await Sales(tenantId, fromUtc, toUtc)
+            .Where(o => o.ReceivedAt != null)
+            .Select(o => new { o.CreatedAt, o.ReceivedAt, o.NetAmount, o.TaxAmount })
+            .ToListAsync(cancellationToken);
+        return rows.Select(r => new LaterChange(r.CreatedAt, r.ReceivedAt!.Value, r.NetAmount, r.TaxAmount)).ToList();
+    }
+
+    public async Task<IReadOnlyList<LaterChange>> CancelledAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
+    {
+        // A bill is changed only by cancelling it, so its last change is the cancellation.
+        var rows = await InPeriod(tenantId, fromUtc, toUtc)
+            .Where(o => o.Status == OrderStatus.Cancelled && o.UpdatedAt != null)
+            .Select(o => new { o.CreatedAt, o.UpdatedAt, o.NetAmount, o.TaxAmount })
+            .ToListAsync(cancellationToken);
+        return rows.Select(r => new LaterChange(r.CreatedAt, r.UpdatedAt!.Value, r.NetAmount, r.TaxAmount)).ToList();
     }
 
     public async Task<IReadOnlyList<PaymentSales>> ByPaymentMethodAsync(Guid tenantId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)

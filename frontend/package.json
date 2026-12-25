@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "check:bundle": "node scripts/check-bundle.mjs",
     "check:contrast": "node scripts/token-contrast.mjs",
+    "check:pwa": "node scripts/check-pwa.mjs",
     "lint": "oxlint && npm run check:contrast",
     "preview": "vite preview",
     "format": "prettier --write .",

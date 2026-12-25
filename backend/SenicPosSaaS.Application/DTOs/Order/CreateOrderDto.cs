@@ -33,6 +33,20 @@ public class CreateOrderDto
     /// </summary>
     public Guid? ClientOrderId { get; set; }
 
+    /// <summary>
+    /// What the cashier saw as the amount to pay, sent only while cashier and customer are still
+    /// at the counter. The sale is refused, and nothing saved, when the bill would come to another
+    /// amount or an item is closed for sale. Null (a bill made offline, an older app): no such check.
+    /// </summary>
+    public decimal? ExpectedNetAmount { get; set; }
+
+    /// <summary>
+    /// The facts of a sale made without a connection. Used only without
+    /// <see cref="ExpectedNetAmount"/>: with it the sale is happening now, and every fact is the
+    /// server's own.
+    /// </summary>
+    public OfflineSaleDto? Offline { get; set; }
+
     [MinLength(1)]
     public List<CreateOrderItemDto> Items { get; set; } = new();
 }
@@ -46,4 +60,27 @@ public class CreateOrderItemDto
 
     [Range(0, double.MaxValue)]
     public decimal Discount { get; set; }
+
+    /// <summary>The price the customer paid for one. Used only for a bill with <see cref="CreateOrderDto.Offline"/>; ignored otherwise.</summary>
+    [Range(0, 1e10)]
+    public decimal? UnitPrice { get; set; }
+}
+
+/// <summary>What only the device knows about a sale made offline. Null = it does not know either.</summary>
+public class OfflineSaleDto
+{
+    public DateTimeOffset? SoldAt { get; set; }
+
+    /// <summary>Who sold, who need not be who sends. The name is looked up by the server.</summary>
+    public Guid? SoldByUserId { get; set; }
+
+    [EnumDataType(typeof(VatMode))]
+    public VatMode? VatMode { get; set; }
+
+    [Range(0, 100)]
+    public decimal? VatRatePercent { get; set; }
+
+    /// <summary>What the till showed as the amount to pay, and the customer has paid.</summary>
+    [Range(0, 1e12)]
+    public decimal? NetAmount { get; set; }
 }

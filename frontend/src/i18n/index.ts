@@ -1,17 +1,19 @@
 import i18n, { type BackendModule } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import th from './locales/th.json'
+import type install from './locales/th-install.json'
+import type office from './locales/th-office.json'
 
 export const LANGUAGES = ['th', 'en'] as const
 export type Language = (typeof LANGUAGES)[number]
 
 const STORAGE_KEY = 'senic.lang'
 
-// th.json is the source of truth for keys; `t('...')` is type-checked against it.
+// The Thai files are the source of truth for keys; `t('...')` is type-checked against it.
 declare module 'i18next' {
   interface CustomTypeOptions {
     defaultNS: 'translation'
-    resources: { translation: typeof th }
+    resources: { translation: typeof th & typeof office & typeof install }
   }
 }
 
@@ -48,12 +50,33 @@ export const i18nReady = i18n
   .use(onDemand)
   .use(initReactI18next)
   .init({
-    resources: { th: { translation: th } },
+    resources: { th: { translation: { ...th } } },
     partialBundledLanguages: true, // Thai is here, English comes from the backend above
     supportedLngs: LANGUAGES,
     lng: initialLanguage(),
     fallbackLng: 'th',
     interpolation: { escapeValue: false }, // React already escapes
   })
+
+/** Loads a file of Thai texts once. A failure is that of its page: the next attempt asks again. */
+function thaiTexts(load: () => Promise<{ default: object }>): () => Promise<void> {
+  let loading: Promise<void> | undefined
+  return () =>
+    (loading ??= load().then(
+      (file) => void i18n.addResourceBundle('th', 'translation', file.default, true),
+      (error: unknown) => {
+        loading = undefined
+        throw error
+      },
+    ))
+}
+
+/**
+ * The Thai texts of pages that are opened in the office and never at the till. The router fetches
+ * them together with such a page, so that the first file of the app stays small.
+ */
+export const loadOfficeTexts = thaiTexts(() => import('./locales/th-office.json'))
+/** Those about installing the app, for what offers it (components/install). */
+export const loadInstallTexts = thaiTexts(() => import('./locales/th-install.json'))
 
 export default i18n

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui'
 import type { Order } from '@/features/pos/types'
 import { DEFAULT_SHOP_SETTINGS, useShopSettings } from '@/features/shop/api'
 import { api, errorMessage } from '@/lib/api'
-import { saveFile } from '@/lib/export-csv'
+import { saveFile } from '@/lib/save-file'
 import { useNetworkStore } from '@/stores/network'
 import { toast } from '@/stores/toast'
 import { printReceipt, usePrintJob } from './print-job'
@@ -55,7 +55,14 @@ export function PrintReceiptButton({ order }: { order: Order }) {
  * every device, to send to a customer or keep. Only for a bill the server has, so not while
  * offline; printing above works either way.
  */
-export function ReceiptPdfButton({ order }: { order: Pick<Order, 'id' | 'orderNumber'> }) {
+export function ReceiptPdfButton({
+  order,
+  label,
+}: {
+  order: Pick<Order, 'id' | 'orderNumber'>
+  /** For a row of a list: the button is only its icon, and this is its name. */
+  label?: string
+}) {
   const { t } = useTranslation()
   const online = useNetworkStore((state) => state.online)
   const [saving, setSaving] = useState(false)
@@ -73,9 +80,17 @@ export function ReceiptPdfButton({ order }: { order: Pick<Order, 'id' | 'orderNu
   }
 
   return (
-    <Button variant="secondary" loading={saving} disabled={!online} onClick={() => void save()}>
+    <Button
+      variant={label ? 'ghost' : 'secondary'}
+      size={label ? 'icon-sm' : undefined}
+      aria-label={label}
+      title={label}
+      loading={saving}
+      disabled={!online}
+      onClick={() => void save()}
+    >
       {!saving && <FileDown className="size-5" />}
-      {t('receipt.pdf')}
+      {!label && t('receipt.pdf')}
     </Button>
   )
 }

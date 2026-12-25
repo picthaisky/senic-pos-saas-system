@@ -1,4 +1,11 @@
-import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test'
+import {
+  type APIRequestContext,
+  type CDPSession,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
 // The main journeys of the app in a real browser, against a real backend and database.
@@ -119,6 +126,39 @@ async function addCustomer(page: Page, firstName: string) {
   await expect(page.getByText('เพิ่มลูกค้าแล้ว')).toBeVisible()
 }
 
+/**
+ * The owner at another computer, who changes something meanwhile. It signs in on its own, so the
+ * session of the page stays as it is.
+ */
+async function officeOf(request: APIRequestContext) {
+  const login = await request.post('/api/auth/login', { data: account })
+  expect(login.ok()).toBe(true)
+  const headers = { Authorization: `Bearer ${(await login.json()).accessToken}` }
+  const find = async (name: string) => {
+    const found = await request.get('/api/inventory', {
+      headers,
+      params: { page: 1, search: name },
+    })
+    return (await found.json()).items[0] as { id: string }
+  }
+  return {
+    async changeItem(name: string, changes: { price?: number; quantity?: number }) {
+      const item = await find(name)
+      const data = { ...item, ...changes }
+      expect((await request.put(`/api/inventory/${item.id}`, { headers, data })).ok()).toBe(true)
+    },
+    async removeItem(name: string) {
+      const item = await find(name)
+      expect((await request.delete(`/api/inventory/${item.id}`, { headers })).ok()).toBe(true)
+    },
+    async changeSettings(changes: Record<string, unknown>) {
+      const settings = await (await request.get('/api/shop-settings', { headers })).json()
+      const data = { ...settings, ...changes }
+      expect((await request.put('/api/shop-settings', { headers, data })).ok()).toBe(true)
+    },
+  }
+}
+
 test.beforeAll(() => {
   if (!account.tenantId || !account.email || !account.password) {
     throw new Error(
@@ -225,6 +265,7 @@ test('adds an item, sells it at the till and sees the stock go down', async ({ p
   await page.evaluate(() => {
     window.print = () => document.documentElement.setAttribute('data-printed', 'yes')
   })
+  await waitOutStrayTaps(page)
   await receipt.getByRole('button', { name: 'พิมพ์ใบเสร็จ' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-printed', 'yes')
   await page.emulateMedia({ media: 'print' })
@@ -330,8 +371,17 @@ test('keeps selling while offline and sends the sale when the connection returns
   await warning.getByRole('button', { name: 'ยกเลิก' }).click()
 
   // ... and it is still there after the page is closed and opened again without a connection.
+  // The till has the top row of the page: the shell's bar is not above it, not even for a moment.
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      const till = document.querySelector('#main [data-toasts="top"]')
+      const bar = document.querySelector('header:not(main *)')
+      if (till && bar) document.documentElement.setAttribute('data-two-bars', 'yes')
+    }).observe(document, { childList: true, subtree: true })
+  })
   await page.reload()
   await expect(page.getByText('ออฟไลน์', { exact: true })).toBeVisible()
+  await expect(page.locator('html')).not.toHaveAttribute('data-two-bars', 'yes')
   await expect(queueButton).toBeVisible()
 
   await context.setOffline(false)
@@ -344,6 +394,89 @@ test('keeps selling while offline and sends the sale when the connection returns
   await page.getByRole('searchbox', { name: 'ค้นหา', exact: true }).fill(item.name)
   const row = page.getByRole('row', { name: new RegExp(item.name) })
   await expect(row.getByRole('cell', { name: '9', exact: true })).toBeVisible()
+})
+
+test('records what the customer paid offline, and leaves a trace of a bill that is thrown away', async ({
+  page,
+  context,
+  request,
+}) => {
+  await signIn(page)
+  const sold = await addItem(page, { price: '20', quantity: '1' })
+  const removed = await addItem(page, { price: '15', quantity: '5' })
+
+  await page.getByRole('link', { name: 'ขายหน้าร้าน' }).click()
+  const cart = page.getByRole('region', { name: 'ตะกร้า' })
+  await expect(cart).toBeVisible()
+  await page.waitForTimeout(1500)
+  await context.setOffline(true)
+  await expect(page.getByText('ออฟไลน์', { exact: true })).toBeVisible()
+  await scan(page, sold.barcode)
+  await expect(cart.getByText(sold.name)).toBeVisible()
+  await pay(page)
+  const saved = page.getByRole('dialog', { name: 'บันทึกการขายไว้ในเครื่องแล้ว' })
+  await startNextSale(saved)
+  await scan(page, removed.barcode)
+  await expect(cart.getByText(removed.name)).toBeVisible()
+  await pay(page)
+  await startNextSale(saved)
+
+  // Meanwhile another till sells the last piece of the first item, whose price is then raised, and
+  // the office deletes the other item.
+  const office = await officeOf(request)
+  await office.changeItem(sold.name, { price: 25, quantity: 0 })
+  await office.removeItem(removed.name)
+
+  await context.setOffline(false)
+  await expect(page.getByText('ส่งรายการขายที่ค้างแล้ว 1 รายการ')).toBeVisible({ timeout: 20_000 })
+  const queueButton = page.getByRole('button', { name: 'รายการขายที่รอส่ง 1 รายการ' })
+  await expect(queueButton).toBeVisible()
+
+  // The bill whose item is gone cannot be recorded. Throwing it away needs a reason.
+  await queueButton.click()
+  const queue = page.getByRole('dialog', { name: 'รายการขายที่รอส่ง' })
+  await expect(queue.getByText(/อาจถูกลบหลังการขาย/)).toBeVisible()
+  await queue.getByRole('button', { name: 'ทิ้งรายการ' }).click()
+  const discard = page.getByRole('dialog', { name: 'ทิ้งรายการขาย' })
+  await discard.getByRole('button', { name: 'ทิ้งรายการ' }).click()
+  await expect(discard.getByLabel('เหตุผลที่ทิ้ง')).toBeFocused()
+  await discard.getByLabel('เหตุผลที่ทิ้ง').fill('ลงบิลใหม่แล้ว')
+  await shot(page, '06d-discard')
+  await discard.getByRole('button', { name: 'ทิ้งรายการ' }).click()
+  await expect(page.getByText('ทิ้งบิลและบันทึกเหตุผลแล้ว')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: /รายการขายที่รอส่ง/ })).toBeHidden()
+
+  // The other one is recorded with the price the customer paid, and says that it came later.
+  await page.getByRole('link', { name: 'ประวัติการขาย' }).click()
+  await page
+    .getByRole('row', { name: /฿20\.00/ })
+    .first()
+    .getByRole('button', { name: /^ดูรายละเอียด/ })
+    .click()
+  const detail = page.getByRole('dialog', { name: /^ORD-/ })
+  await expect(detail.getByRole('rowheader', { name: sold.name })).toBeVisible()
+  await expect(detail.getByText(/^ส่งเข้าระบบ/)).toBeVisible()
+  await expect(detail.getByText('ราคาตอนขายไม่ตรงกับราคาในระบบ')).toBeVisible()
+  await expect(detail.getByText('ในระบบ ฿25.00')).toBeVisible()
+  await shot(page, '13c-late-bill')
+  await detail.getByRole('button', { name: 'ปิด', exact: true }).last().click()
+
+  await page.getByRole('button', { name: 'บิลออฟไลน์ที่ทิ้ง' }).click()
+  const thrownAway = page
+    .getByRole('dialog', { name: 'บิลออฟไลน์ที่ทิ้ง' })
+    .getByRole('listitem')
+    .filter({ hasText: removed.name })
+  await expect(thrownAway).toContainText('฿15.00')
+  await expect(thrownAway).toContainText('ลงบิลใหม่แล้ว')
+  await shot(page, '13d-discarded')
+  await page.keyboard.press('Escape')
+
+  // The bill was recorded although nothing was left: somebody has to count the item.
+  await page.getByRole('link', { name: 'แดชบอร์ด' }).click()
+  await page.getByRole('link', { name: 'ดูสินค้าที่ต้องนับ' }).click()
+  await expect(page.getByRole('row', { name: new RegExp(sold.name) })).toContainText('ติดลบ 1 ต้องนับ')
+  await shot(page, '13e-negative-stock')
 })
 
 test('finds a sale in the sales history, cancels it and gets the stock back', async ({ page }) => {
@@ -373,11 +506,16 @@ test('finds a sale in the sales history, cancels it and gets the stock back', as
   await detail.getByRole('button', { name: 'ยกเลิกบิล' }).click()
   const confirm = page.getByRole('dialog', { name: 'ยกเลิกบิล', exact: true })
   await expect(confirm.getByText(/สินค้าในบิลจะถูกคืนเข้าสต็อก/)).toBeVisible()
+  // Not without a reason.
+  await confirm.getByRole('button', { name: 'ยกเลิกบิล' }).click()
+  await expect(confirm.getByLabel('เหตุผลที่ยกเลิก')).toBeFocused()
+  await confirm.getByLabel('เหตุผลที่ยกเลิก').fill('คิดเงินผิด')
   await confirm.getByRole('button', { name: 'ยกเลิกบิล' }).click()
   await expect(page.getByText(`ยกเลิกบิล ${number} แล้ว`)).toBeVisible()
   // The open bill shows its new status and can no longer be cancelled.
   await expect(detail.getByText('ยกเลิกแล้ว')).toBeVisible()
   await expect(detail.getByRole('button', { name: 'ยกเลิกบิล' })).toBeHidden()
+  await expect(detail.getByText('คิดเงินผิด')).toBeVisible()
   await detail.getByRole('button', { name: 'ปิด', exact: true }).last().click()
 
   // Sold one of five, cancelled: five again.
@@ -385,6 +523,57 @@ test('finds a sale in the sales history, cancels it and gets the stock back', as
   await page.getByRole('searchbox', { name: 'ค้นหา', exact: true }).fill(item.name)
   const stock = page.getByRole('row', { name: new RegExp(item.name) })
   await expect(stock.getByRole('cell', { name: '5', exact: true })).toBeVisible()
+
+  // The change history says who cancelled it and why.
+  await page.getByRole('link', { name: 'ประวัติการแก้ไข' }).click()
+  await expect(
+    page
+      .getByRole('row', { name: new RegExp(number) })
+      .getByRole('listitem')
+      .filter({ hasText: 'เหตุผลที่ยกเลิก' }),
+  ).toContainText('คิดเงินผิด')
+})
+
+test('stops a sale whose price was changed meanwhile, and records it once confirmed', async ({
+  page,
+  context,
+}) => {
+  await signIn(page)
+  const item = await addItem(page, { price: '10', quantity: '5' })
+  await page.getByRole('link', { name: 'ขายหน้าร้าน' }).click()
+  await scan(page, item.barcode)
+  const cart = page.getByRole('region', { name: 'ตะกร้า' })
+  await expect(cart.getByText(item.name)).toBeVisible()
+  await cart.getByRole('button', { name: 'ชำระเงิน' }).click()
+  const step = page.getByRole('dialog', { name: 'รับชำระเงิน' })
+  await expect(step).toBeVisible()
+
+  // Somebody changes the price in another window while the customer looks for their money.
+  const office = await context.newPage()
+  await office.goto('/inventory')
+  await office.getByRole('searchbox', { name: 'ค้นหา', exact: true }).fill(item.name)
+  await office.getByRole('button', { name: `แก้ไข ${item.name}` }).click()
+  const dialog = office.getByRole('dialog', { name: 'แก้ไขสินค้า' })
+  await dialog.getByLabel('ราคาขาย').fill('12')
+  await dialog.getByRole('button', { name: 'บันทึก' }).click()
+  await expect(dialog).toBeHidden()
+
+  await waitOutStrayTaps(page)
+  await step.getByRole('button', { name: /^บันทึกการขาย/ }).click()
+  await expect(step.getByText(/^ยังไม่ได้บันทึกการขาย/)).toBeVisible()
+  const confirm = step.getByRole('button', { name: /12\.00/ })
+  await expect(confirm).toBeEnabled()
+  await shot(page, '13b-price-changed')
+  // Nothing was recorded by the refused attempt.
+  await office.getByRole('link', { name: 'ประวัติการขาย' }).click()
+  await expect(office.getByRole('row').nth(1)).toBeVisible()
+  await expect(office.getByRole('row', { name: /฿10\.00/ })).toHaveCount(0)
+
+  await waitOutStrayTaps(page)
+  await confirm.click()
+  const receipt = page.getByRole('dialog', { name: 'บันทึกการขายแล้ว' })
+  await expect(receipt.getByText('฿12.00').first()).toBeVisible()
+  await startNextSale(receipt)
 })
 
 test('adds a customer, corrects their details, and opens the subscription page', async ({
@@ -603,38 +792,43 @@ test('gives an item a picture, which the till then shows', async ({ page }) => {
   await dialog.getByRole('button', { name: 'บันทึก' }).click()
   await expect(page.getByText('บันทึกสินค้าแล้ว')).toBeVisible()
 
-  // The list shows it. It was made smaller and turned into a JPEG before it was sent.
+  // The list shows it, small. It was made smaller and turned into a JPEG before it was sent.
   const thumbnail = page.getByRole('row', { name: new RegExp(item.name) }).locator('img')
-  await expect(thumbnail).toHaveAttribute('src', /^\/api\/images\/[0-9a-f-]+\/[0-9a-f]{32}\.jpg$/)
-  const size = await thumbnail.evaluate(async (img: HTMLImageElement) => {
-    await img.decode()
-    return [img.naturalWidth, img.naturalHeight]
-  })
-  expect(size).toEqual([800, 600])
+  await expect(thumbnail).toHaveAttribute(
+    'src',
+    /^\/api\/images\/[0-9a-f-]+\/[0-9a-f]{32}\.jpg\?size=small$/,
+  )
+  const size = async (picture: Locator) =>
+    picture.evaluate(async (img: HTMLImageElement) => {
+      await img.decode()
+      return [img.naturalWidth, img.naturalHeight]
+    })
+  expect(await size(thumbnail)).toEqual([320, 240])
+  // The form shows the full one.
+  await page.getByRole('button', { name: `แก้ไข ${item.name}` }).click()
+  expect(await size(dialog.getByRole('img'))).toEqual([800, 600])
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
 
   // The till shows the same picture on the item's card.
   await page.getByRole('link', { name: 'ขายหน้าร้าน' }).click()
   const search = tillBox(page)
   await search.fill(item.name)
   const card = page.getByRole('button', { name: new RegExp(item.name) }).first()
-  await expect(card.locator('img')).toHaveAttribute('src', /\.jpg$/)
+  await expect(card.locator('img')).toHaveAttribute('src', /\.jpg\?size=small$/)
   await shot(page, '19b-pos-picture')
 
   // The picture has been shown once, so the device keeps it: the till still has it offline.
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.reload()
   await search.fill(item.name)
-  await expect(card.locator('img')).toHaveAttribute('src', /.jpg$/)
+  await expect(card.locator('img')).toHaveAttribute('src', /\.jpg\?size=small$/)
   await page.context().setOffline(true)
   try {
     await page.reload()
     await search.fill(item.name)
     const offlineCard = page.getByRole('button', { name: new RegExp(item.name) }).first()
-    const shown = await offlineCard.locator('img').evaluate(async (img: HTMLImageElement) => {
-      await img.decode()
-      return img.naturalWidth
-    })
-    expect(shown).toBe(800)
+    expect(await size(offlineCard.locator('img'))).toEqual([320, 240])
   } finally {
     await page.context().setOffline(false)
   }
@@ -698,6 +892,7 @@ test('updates another open window when a sale happens', async ({ page, context }
 test('adds a cashier who signs in, changes their password, and is later deactivated', async ({
   page,
   browser,
+  request,
 }) => {
   const id = `${Date.now()}`.slice(-8)
   const staff = { name: `พนักงาน E2E ${id}`, email: `e2e-${id}@e2e.test` }
@@ -705,6 +900,9 @@ test('adds a cashier who signs in, changes their password, and is later deactiva
   const ownPassword = `Own-${id}-pass`
 
   await signIn(page)
+  const item = await addItem(page, { price: '100', quantity: '5' })
+  const office = await officeOf(request)
+  await office.changeSettings({ cashierMaxDiscountPercent: 10 })
   await page.getByRole('link', { name: 'ผู้ใช้งาน' }).click()
   await page.getByRole('button', { name: 'เพิ่มผู้ใช้' }).click()
   const form = page.getByRole('dialog', { name: 'เพิ่มผู้ใช้' })
@@ -728,10 +926,38 @@ test('adds a cashier who signs in, changes their password, and is later deactiva
     await till.getByLabel('รหัสผ่าน', { exact: true }).fill(password)
     await till.getByRole('button', { name: 'เข้าสู่ระบบ' }).click()
   }
+  const items = till.waitForResponse((response) => /\/api\/inventory\?/.test(response.url()))
   await signInAsStaff(firstPassword)
+  // The server tells a cashier what an item sells for, not what it cost.
+  const sent = await (await items).text()
+  expect(sent).toContain('"price"')
+  expect(sent).not.toContain('"cost"')
   // A cashier starts at the till and is not offered the management pages.
   await expect(till.getByRole('heading', { name: 'ขายหน้าร้าน', level: 1 })).toBeVisible()
   await expect(till.getByRole('link', { name: 'ผู้ใช้งาน' })).toHaveCount(0)
+
+  // They may give the discount the owner allows, and no more.
+  await scan(till, item.barcode)
+  const cart = till.getByRole('region', { name: 'ตะกร้า' })
+  await expect(cart.getByText(item.name)).toBeVisible()
+  await cart.getByRole('button', { name: 'ใส่ส่วนลดท้ายบิล' }).click()
+  await cart.getByLabel('ส่วนลดท้ายบิล', { exact: true }).fill('11')
+  await expect(cart.getByText(/^ส่วนลดเกินเพดานของพนักงานขาย/)).toBeVisible()
+  await shot(till, '10b-discount-limit')
+  await cart.getByLabel('ส่วนลดท้ายบิล', { exact: true }).fill('10')
+  await pay(till)
+  await startNextSale(till.getByRole('dialog', { name: 'บันทึกการขายแล้ว' }))
+  // Their own sales of the day, and nobody else's.
+  await openUserMenu(till)
+  await till.getByRole('button', { name: 'ยอดขายของฉันวันนี้' }).click()
+  const ownSales = till.getByRole('dialog', { name: 'ยอดขายของฉันวันนี้' })
+  await expect(ownSales.getByRole('region', { name: 'ยอดขายสุทธิ' })).toContainText('฿90.00')
+  await expect(
+    ownSales.getByRole('region', { name: 'บิลของวันนี้' }).getByRole('listitem'),
+  ).toHaveCount(1)
+  await shot(till, '10c-own-sales')
+  await ownSales.getByRole('button', { name: 'ปิด', exact: true }).last().click()
+  await office.changeSettings({ cashierMaxDiscountPercent: 100 })
 
   await openUserMenu(till)
   await till.getByRole('button', { name: 'เปลี่ยนรหัสผ่าน' }).click()

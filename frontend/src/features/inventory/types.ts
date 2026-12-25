@@ -7,7 +7,8 @@ export interface InventoryItem {
   description: string | null
   barcode: string | null
   price: number
-  cost: number
+  /** Absent for a cashier, and in the copy of the items the till keeps on the device. */
+  cost?: number
   quantity: number
   minimumStock: number
   category: string | null
@@ -46,6 +47,8 @@ export interface InventoryFilter {
   category?: string
   isActive?: boolean
   lowStock?: boolean
+  /** Only items with less than nothing in stock: more was sold offline than the system knew of. */
+  negativeStock?: boolean
 }
 
 export interface CreateInventoryItem {
@@ -65,9 +68,13 @@ export interface UpdateInventoryItem {
   category: string | null
   price: number
   cost: number
-  quantity: number
+  /** What was counted on the shelf. Left out = the stock stays as it is. */
+  quantity?: number
   minimumStock: number
   isActive: boolean
 }
+
+/** The address of the small one of a picture, for lists. The server answers with the picture itself if there is none. */
+export const smallPicture = (imageUrl: string) => `${imageUrl}?size=small`
 
 export const isLowStock = (item: InventoryItem) => item.quantity <= item.minimumStock

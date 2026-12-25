@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import i18n from '@/i18n'
-import { renderApp } from '@/test/render-app'
+import { renderApp, signIn } from '@/test/render-app'
 import { customersApi } from './api'
 
 // Against the in-memory mock API. Seed customers: สมชาย ใจดี (somchai@example.com),
@@ -18,6 +18,15 @@ async function openEdit(fullName: string) {
 
 const fill = (dialog: ReturnType<typeof within>, label: string, value: string) =>
   fireEvent.change(dialog.getByLabelText(label), { target: { value } })
+
+describe('searching by phone', () => {
+  it('ignores hyphens and spaces', async () => {
+    signIn('Cashier')
+    for (const search of ['0898765432', '089-876-5432', '089 876 5432', '876-54'])
+      expect(await customersApi.list(search)).toMatchObject([{ firstName: 'สมหญิง' }])
+    expect(await customersApi.list('089-000')).toEqual([])
+  })
+})
 
 describe('editing a customer', () => {
   it('starts from the current details and saves the changes', async () => {

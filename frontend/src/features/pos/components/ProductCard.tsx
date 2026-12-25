@@ -1,7 +1,7 @@
 import { Ban, Package, TriangleAlert } from 'lucide-react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type InventoryItem, isLowStock } from '@/features/inventory/types'
+import { type InventoryItem, isLowStock, smallPicture } from '@/features/inventory/types'
 import { cn } from '@/lib/cn'
 import { formatCurrency, formatNumber } from '@/lib/format'
 
@@ -17,7 +17,7 @@ interface ProductCardProps {
 /**
  * One item of the grid; the whole card is the button. A sold-out item can still be tapped: the
  * till then asks the server once more and says why it is not added, which a disabled button
- * cannot do. The cost price is in the item and is never shown here.
+ * cannot do. Its cost is not here to show: the till's copy of the items has none.
  *
  * Memoised: a tap changes one card, not the sixty on screen.
  */
@@ -51,7 +51,7 @@ export const ProductCard = memo(function ProductCard({
         >
           {item.imageUrl ? (
             <img
-              src={item.imageUrl}
+              src={smallPicture(item.imageUrl)}
               alt=""
               loading="lazy"
               decoding="async"

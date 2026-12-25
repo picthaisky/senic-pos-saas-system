@@ -1,4 +1,6 @@
+using System.Globalization;
 using SenicPosSaaS.Application.DTOs;
+using SenicPosSaaS.Application.DTOs.Reports;
 using SenicPosSaaS.Domain.Common;
 using SenicPosSaaS.Application.Common;
 using SenicPosSaaS.Application.DTOs.Order;
@@ -18,6 +20,10 @@ public class OrderService : IOrderService
     private readonly IRepository<LoyaltyTransaction> _loyalty;
     private readonly ICurrentUser _currentUser;
     private readonly IRepository<User> _users;
+    private readonly IDiscardedSaleService _discarded;
+    private readonly ITenantLock _locks;
+    private readonly TimeProvider _clock;
+    private readonly TimeZoneInfo _shopTimeZone;
     private readonly IRealtimeNotifier? _notifier;
 
     public OrderService(
@@ -28,6 +34,10 @@ public class OrderService : IOrderService
         IRepository<LoyaltyTransaction> loyalty,
         ICurrentUser currentUser,
         IRepository<User> users,
+        IDiscardedSaleService discarded,
+        ITenantLock locks,
+        TimeProvider clock,
+        TimeZoneInfo shopTimeZone,
         IRealtimeNotifier? notifier = null)
     {
         _orderRepository = orderRepository;
@@ -37,8 +47,17 @@ public class OrderService : IOrderService
         _loyalty = loyalty;
         _currentUser = currentUser;
         _users = users;
+        _discarded = discarded;
+        _locks = locks;
+        _clock = clock;
+        _shopTimeZone = shopTimeZone;
         _notifier = notifier;
     }
+
+    private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
+
+    /// <summary>The roles that decide about money are named, so a new role is limited until somebody decides otherwise.</summary>
+    private static bool IsManager(UserRole? role) => role is UserRole.Admin or UserRole.Owner;
 
     public Task<OrderDto> CreateOrderAsync(CreateOrderDto dto, CancellationToken cancellationToken = default) =>
         // Repeated from fresh data when another sale changed the same stock in the meantime, or
@@ -52,6 +71,13 @@ public class OrderService : IOrderService
 
     private async Task<OrderDto> CreateOrderOnceAsync(CreateOrderDto dto, CancellationToken cancellationToken)
     {
+        // Without the amount the cashier saw, the customer has left and the bill comes from a
+        // device's memory (or a backup of it): a manager may be throwing the same bill away now.
+        var sentLater = dto.ClientOrderId.HasValue && !dto.ExpectedNetAmount.HasValue;
+        await using var held = sentLater
+            ? await _locks.AcquireAsync(dto.ClientOrderId!.Value, DiscardedSaleService.LockName, cancellationToken)
+            : NoTenantLock.Instance;
+
         // Idempotency: a retried request must not sell the same cart twice.
         if (dto.ClientOrderId.HasValue)
         {
@@ -60,11 +86,30 @@ public class OrderService : IOrderService
                 return MapToOrderDto(existing);
         }
 
+        // Somebody restored a backup, or a tablet came back from a drawer. The manager who threw
+        // the bill away may have entered the sale by hand.
+        if (sentLater && await _discarded.FindAsync(dto.TenantId, dto.ClientOrderId!.Value, cancellationToken) is { } discarded)
+            throw new ConflictException(ErrorCodes.SaleDiscarded, $"The bill was thrown away by {discarded.DiscardedByName ?? "a former user"} at {discarded.DiscardedAt:u}.",
+                ("name", discarded.DiscardedByName ?? "-"),
+                ("time", discarded.DiscardedAt));
+
+        // The facts of the sale come from the device only when the sale is over. While the cashier
+        // is waiting, every fact is the server's own, whatever else the request says.
+        var offline = dto.ExpectedNetAmount.HasValue ? null : dto.Offline;
+
         Customer? customer = null;
+        Guid? missingCustomerId = null;
         if (dto.CustomerId.HasValue)
         {
             customer = await _customerRepository.GetByIdAsync(dto.CustomerId.Value, cancellationToken);
-            if (customer == null || customer.TenantId != dto.TenantId)
+            if (customer?.TenantId != dto.TenantId) customer = null;
+            if (offline != null && customer is not { IsActive: true })
+            {
+                // The bill was paid, so it is recorded; the points have nobody to go to.
+                customer = null;
+                missingCustomerId = dto.CustomerId;
+            }
+            else if (customer == null)
                 throw new NotFoundException(ErrorCodes.CustomerNotFound, "Customer not found");
         }
 
@@ -79,6 +124,9 @@ public class OrderService : IOrderService
         decimal pointsDiscount = 0;
         if (dto.PointsRedeemed < 0)
             throw new InvalidRequestException(ErrorCodes.PointsNegative, "The points to use cannot be negative.");
+        // The balance on a device may be out of date, so the till spends points only while connected.
+        if (dto.PointsRedeemed > 0 && offline != null)
+            throw new ConflictException(ErrorCodes.PointsOffline, "Points cannot be used on a bill made without a connection.");
         if (dto.PointsRedeemed > 0)
         {
             if (customer == null)
@@ -93,19 +141,25 @@ public class OrderService : IOrderService
         }
 
         // Who is selling, for the receipt and the sales report. The name is copied onto the
-        // bill: renaming or removing the user later does not change old bills.
-        var seller = _currentUser.UserId.HasValue
-            ? await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken)
-            : null;
+        // bill: renaming or removing the user later does not change old bills. A bill sent later
+        // counts for whoever sold it, also when they have left, and for nobody when that is not
+        // known: never for whoever happened to send it.
+        var sender = await FindUserAsync(dto.TenantId, _currentUser.UserId, cancellationToken);
+        var seller = offline == null ? sender : await FindUserAsync(dto.TenantId, offline.SoldByUserId, cancellationToken);
 
-        var now = DateTime.UtcNow;
+        var now = UtcNow;
+        var (soldAt, deviceSoldAt) = offline == null ? (now, null) : OfflineSaleRules.TimeOf(offline.SoldAt?.UtcDateTime, now);
         var order = new Order
         {
             SoldByUserId = seller?.Id,
             SoldByName = seller?.Name,
+            ReceivedAt = offline == null ? null : now,
+            SentByName = offline == null ? null : sender?.Name,
+            DeviceSoldAt = deviceSoldAt,
+            MissingCustomerId = missingCustomerId,
             Id = Guid.NewGuid(),
             TenantId = dto.TenantId,
-            OrderNumber = GenerateOrderNumber(),
+            OrderNumber = GenerateOrderNumber(soldAt),
             CustomerId = customer?.Id,
             Customer = customer,
             ClientOrderId = dto.ClientOrderId,
@@ -113,12 +167,14 @@ public class OrderService : IOrderService
             PaymentMethod = dto.PaymentMethod,
             // A POS sale is paid at the counter, so the order is complete as soon as it is recorded.
             Status = OrderStatus.Completed,
-            CompletedAt = now,
+            CompletedAt = soldAt,
             Notes = dto.Notes,
-            CreatedAt = now
+            CreatedAt = soldAt
         };
 
         decimal totalAmount = 0;
+        decimal goodsAtFullPrice = 0;
+        decimal lineDiscounts = 0;
         var orderItems = new List<OrderItem>();
         var newlyLowStock = new Dictionary<Guid, InventoryItem>();
 
@@ -129,14 +185,28 @@ public class OrderService : IOrderService
             if (inventoryItem == null || inventoryItem.TenantId != dto.TenantId)
                 throw new NotFoundException(ErrorCodes.ItemNotFound, $"Inventory item {itemDto.InventoryItemId} not found");
 
-            if (inventoryItem.Quantity < itemDto.Quantity)
-                throw new ConflictException(ErrorCodes.InsufficientStock, $"Insufficient stock for {inventoryItem.Name} ({inventoryItem.Quantity} left)", ("name", inventoryItem.Name), ("available", inventoryItem.Quantity));
+            // Only while the cashier can still tell the customer. A bill that was already paid
+            // (made offline, sent later) is recorded whatever has happened to the item since.
+            if (dto.ExpectedNetAmount.HasValue && !inventoryItem.IsActive)
+                throw new ConflictException(ErrorCodes.ItemNotForSale, $"{inventoryItem.Name} is closed for sale.", ("name", inventoryItem.Name));
 
-            if (itemDto.Discount < 0 || itemDto.Discount > inventoryItem.Price * itemDto.Quantity)
+            // Goods sold offline are gone, whatever the stock on record says: it goes below 0,
+            // which tells the shop to count.
+            if (offline == null && inventoryItem.Quantity < itemDto.Quantity)
+            {
+                var available = Math.Max(0, inventoryItem.Quantity);
+                throw new ConflictException(ErrorCodes.InsufficientStock, $"Insufficient stock for {inventoryItem.Name} ({available} left)", ("name", inventoryItem.Name), ("available", available));
+            }
+
+            // The customer paid the price of that moment. If it is not the price now, both are kept.
+            var unitPrice = offline != null && itemDto.UnitPrice is { } sold ? OrderPricing.Round(sold) : inventoryItem.Price;
+            if (itemDto.Discount < 0 || itemDto.Discount > unitPrice * itemDto.Quantity)
                 throw new InvalidRequestException(ErrorCodes.LineDiscountInvalid, $"The discount on {inventoryItem.Name} must be between 0 and the amount of the line.", ("name", inventoryItem.Name));
 
-            var subtotal = OrderPricing.LineSubtotal(inventoryItem.Price, itemDto.Quantity, itemDto.Discount);
+            var subtotal = OrderPricing.LineSubtotal(unitPrice, itemDto.Quantity, itemDto.Discount);
             totalAmount += subtotal;
+            goodsAtFullPrice += unitPrice * itemDto.Quantity;
+            lineDiscounts += itemDto.Discount;
 
             orderItems.Add(new OrderItem
             {
@@ -145,21 +215,24 @@ public class OrderService : IOrderService
                 InventoryItemId = itemDto.InventoryItemId,
                 InventoryItem = inventoryItem,
                 Quantity = itemDto.Quantity,
-                UnitPrice = inventoryItem.Price,
+                UnitPrice = unitPrice,
+                ListPrice = unitPrice == inventoryItem.Price ? null : inventoryItem.Price,
                 UnitCost = inventoryItem.Cost,
                 Discount = itemDto.Discount,
                 Subtotal = subtotal,
-                CreatedAt = now
+                CreatedAt = soldAt
             });
 
             var wasAboveReorderPoint = inventoryItem.Quantity > inventoryItem.MinimumStock;
+            var wasNotNegative = inventoryItem.Quantity >= 0;
             inventoryItem.Quantity -= itemDto.Quantity;
             inventoryItem.UpdatedAt = now;
             await _inventoryRepository.UpdateAsync(inventoryItem, cancellationToken);
 
             // Alert once, at the moment the item crosses its reorder point, not on every later sale.
+            // And once more when it falls below 0, which means that somebody has to count.
             // (Keyed by item, so an item on several lines of one sale is still announced once.)
-            if (wasAboveReorderPoint && inventoryItem.Quantity <= inventoryItem.MinimumStock)
+            if ((wasAboveReorderPoint && inventoryItem.Quantity <= inventoryItem.MinimumStock) || (wasNotNegative && inventoryItem.Quantity < 0))
                 newlyLowStock[inventoryItem.Id] = inventoryItem;
         }
 
@@ -169,15 +242,50 @@ public class OrderService : IOrderService
         if (pointsDiscount > 0 && pointsDiscount >= totalAmount - order.DiscountAmount)
             throw new InvalidRequestException(ErrorCodes.PointsLeaveNothing, "The points must leave something to pay. Use fewer points.");
 
+        // What a cashier may take off. A bill that was paid already is recorded all the same, with
+        // the limit noted on it for the owner to look at.
+        var givenAway = lineDiscounts + order.DiscountAmount;
+        var limit = settings.CashierMaxDiscountPercent;
+        if (limit < ShopSettings.NoDiscountLimit && givenAway > OrderPricing.MaxDiscount(goodsAtFullPrice, limit))
+        {
+            if (offline != null)
+                order.OverDiscountLimitPercent = IsManager(seller?.Role) ? null : limit;
+            else if (!IsManager(_currentUser.Role))
+            {
+                var max = OrderPricing.MaxDiscount(goodsAtFullPrice, limit);
+                throw new ConflictException(ErrorCodes.DiscountOverLimit, $"The discounts of {givenAway} are over the limit of {limit}% ({max}).",
+                    ("discount", givenAway), ("percent", limit), ("max", max));
+            }
+        }
+
         // Discounts come off before tax, and the tax is worked out once for the whole bill.
-        var amounts = OrderPricing.Calculate(totalAmount, order.DiscountAmount + pointsDiscount, settings.VatMode, settings.VatRatePercent);
+        var (vatMode, vatRatePercent) = offline == null
+            ? (settings.VatMode, settings.VatRatePercent)
+            : OfflineSaleRules.VatOf(
+                new OfflineVat(offline.VatMode, offline.VatRatePercent, offline.NetAmount), settings.VatMode, settings.VatRatePercent,
+                shopSettingsAreNewer: (settings.UpdatedAt ?? settings.CreatedAt) > soldAt, totalAmount, order.DiscountAmount);
+        var amounts = OrderPricing.Calculate(totalAmount, order.DiscountAmount + pointsDiscount, vatMode, vatRatePercent);
+        // Another amount than the customer paid is no reason to lose a paid bill; it is shown to the managers.
+        if (offline?.NetAmount is { } paid && OrderPricing.Round(paid) != amounts.NetAmount)
+            order.TillNetAmount = OrderPricing.Round(paid);
+        // The customer was told another amount: nothing has been saved yet, and nothing will be.
+        // A repeated request never gets here; it was answered with the saved bill above.
+        if (dto.ExpectedNetAmount is { } expected && OrderPricing.Round(expected) != amounts.NetAmount)
+            throw new ConflictException(ErrorCodes.SaleTotalChanged, $"The bill now comes to {amounts.NetAmount}, not {expected}.",
+                ("expected", expected),
+                ("netAmount", amounts.NetAmount),
+                ("totalAmount", amounts.ItemsTotal),
+                ("discountAmount", order.DiscountAmount),
+                ("pointsDiscount", pointsDiscount),
+                ("taxAmount", amounts.TaxAmount));
+
         order.PointsRedeemed = dto.PointsRedeemed;
         order.PointsDiscount = pointsDiscount;
         order.TotalAmount = amounts.ItemsTotal;
         order.TaxAmount = amounts.TaxAmount;
         order.NetAmount = amounts.NetAmount;
-        order.VatMode = settings.VatMode;
-        order.VatRatePercent = settings.VatMode == VatMode.None ? 0 : settings.VatRatePercent;
+        order.VatMode = vatMode;
+        order.VatRatePercent = vatMode == VatMode.None ? 0 : vatRatePercent;
         order.OrderItems = orderItems;
 
         // Points are for a known customer only, on what they actually pay, in the same save as the
@@ -195,6 +303,7 @@ public class OrderService : IOrderService
         // The order, its items and the stock changes are saved together in one transaction.
         await _orderRepository.AddAsync(order, cancellationToken);
         await _orderRepository.SaveChangesAsync(cancellationToken);
+        await held.CommitAsync(cancellationToken);
 
         // Only after the sale is safely stored. The request's cancellation token is not passed
         // on: the sale has happened, so the people watching should hear about it regardless.
@@ -207,6 +316,46 @@ public class OrderService : IOrderService
 
         return MapToOrderDto(order);
     }
+
+    /// <summary>A user of the shop, inactive ones included; null when there is no such user here.</summary>
+    private async Task<User?> FindUserAsync(Guid tenantId, Guid? userId, CancellationToken cancellationToken)
+    {
+        if (userId is not { } id) return null;
+        var user = await _users.GetByIdAsync(id, cancellationToken);
+        return user?.TenantId == tenantId ? user : null;
+    }
+
+    public async Task<OwnSalesDto> GetOwnSalesAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (!IsManager(_currentUser.Role) && !(await _shopSettings.GetEntityAsync(tenantId, cancellationToken)).CashierSeesOwnSales)
+            throw new ForbiddenException(ErrorCodes.OwnSalesHidden, "The owner of the shop has switched this off.");
+
+        // Today as the shop sees it.
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(UtcNow, _shopTimeZone));
+        var fromUtc = TimeZoneInfo.ConvertTimeToUtc(today.ToDateTime(TimeOnly.MinValue), _shopTimeZone);
+        var toUtc = TimeZoneInfo.ConvertTimeToUtc(today.AddDays(1).ToDateTime(TimeOnly.MinValue), _shopTimeZone);
+        var bills = await _orderRepository.SoldByAsync(tenantId, userId, fromUtc, toUtc, cancellationToken);
+
+        var completed = bills.Where(b => b.Status == OrderStatus.Completed).ToList();
+        return new OwnSalesDto
+        {
+            Date = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            OrderCount = completed.Count,
+            NetSales = completed.Sum(b => b.NetAmount),
+            CancelledCount = bills.Count(b => b.Status == OrderStatus.Cancelled),
+            ByPaymentMethod = completed
+                .GroupBy(b => b.PaymentMethod)
+                .Select(g => new SalesByPaymentMethodDto { PaymentMethod = g.Key, OrderCount = g.Count(), NetSales = g.Sum(b => b.NetAmount) })
+                .OrderByDescending(p => p.NetSales).ThenBy(p => p.PaymentMethod)
+                .ToList(),
+            Orders = bills
+                .Take(OwnBillsShown)
+                .Select(b => new OwnBillDto { Id = b.Id, OrderNumber = b.OrderNumber, CreatedAt = b.CreatedAt, PaymentMethod = b.PaymentMethod, NetAmount = b.NetAmount, Status = b.Status })
+                .ToList()
+        };
+    }
+
+    private const int OwnBillsShown = 100;
 
     public async Task<OrderDto?> GetOrderByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -238,15 +387,15 @@ public class OrderService : IOrderService
         };
     }
 
-    public Task<bool> CancelOrderAsync(Guid id, CancellationToken cancellationToken = default) =>
+    public Task<bool> CancelOrderAsync(Guid id, string? reason, CancellationToken cancellationToken = default) =>
         // Returning stock competes with sales of the same items, so it retries the same way.
         ConcurrencyRetry.RunAsync(
-            () => CancelOrderOnceAsync(id, cancellationToken),
+            () => CancelOrderOnceAsync(id, string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(), cancellationToken),
             _orderRepository.DiscardChanges,
             ErrorCodes.CancelBusy,
             "The order could not be cancelled because its items are being sold right now. Please try again.");
 
-    private async Task<bool> CancelOrderOnceAsync(Guid id, CancellationToken cancellationToken)
+    private async Task<bool> CancelOrderOnceAsync(Guid id, string? reason, CancellationToken cancellationToken)
     {
         var order = await _orderRepository.GetOrderWithItemsAsync(id, cancellationToken);
         if (order == null) return false;
@@ -255,7 +404,8 @@ public class OrderService : IOrderService
         if (order.Status == OrderStatus.Cancelled) return true;
 
         order.Status = OrderStatus.Cancelled;
-        order.UpdatedAt = DateTime.UtcNow;
+        order.CancelReason = reason;
+        order.UpdatedAt = UtcNow;
 
         // Restore inventory
         foreach (var item in order.OrderItems)
@@ -314,9 +464,11 @@ public class OrderService : IOrderService
         }, cancellationToken);
     }
 
-    private static string GenerateOrderNumber()
+    /// <summary>The day of the sale on the shop's clock, as on the receipt, and a random part.</summary>
+    private string GenerateOrderNumber(DateTime soldAtUtc)
     {
-        return $"ORD-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpper()}";
+        var day = TimeZoneInfo.ConvertTimeFromUtc(soldAtUtc, _shopTimeZone).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        return $"ORD-{day}-{Guid.NewGuid().ToString()[..8].ToUpper()}";
     }
 
     private static OrderDto MapToOrderDto(Order order)
@@ -342,6 +494,13 @@ public class OrderService : IOrderService
             PaymentMethod = order.PaymentMethod,
             CreatedAt = order.CreatedAt,
             CompletedAt = order.CompletedAt,
+            CancelReason = order.CancelReason,
+            ReceivedAt = order.ReceivedAt,
+            SentByName = order.SentByName,
+            DeviceSoldAt = order.DeviceSoldAt,
+            TillNetAmount = order.TillNetAmount,
+            OverDiscountLimitPercent = order.OverDiscountLimitPercent,
+            CustomerMissing = order.MissingCustomerId.HasValue,
             Items = order.OrderItems.Select(oi => new OrderItemDto
             {
                 Id = oi.Id,
@@ -349,6 +508,7 @@ public class OrderService : IOrderService
                 ItemName = oi.InventoryItem?.Name ?? "Unknown",
                 Quantity = oi.Quantity,
                 UnitPrice = oi.UnitPrice,
+                ListPrice = oi.ListPrice,
                 Discount = oi.Discount,
                 Subtotal = oi.Subtotal
             }).ToList()

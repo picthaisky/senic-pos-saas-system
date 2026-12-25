@@ -41,7 +41,8 @@ export function AuthLayout({ title, children }: { title: string; children: React
       )}
       <main
         className={cn(
-          'flex min-w-0 flex-1 flex-col px-5 sm:px-8',
+          'flex min-w-0 flex-1 flex-col [--gap:1.25rem] sm:[--gap:2rem]',
+          'pr-[max(var(--gap),env(safe-area-inset-right))] pl-[max(var(--gap),env(safe-area-inset-left))]',
           'pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(env(safe-area-inset-bottom)+2rem)]',
         )}
       >

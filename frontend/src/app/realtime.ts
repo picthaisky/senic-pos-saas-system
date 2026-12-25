@@ -75,7 +75,10 @@ export function useRealtime() {
       connection.on('OrderCreated', onOrderCreated)
       connection.on('LowStock', (event: LowStockEvent) =>
         onLowStock(
-          t('realtime.lowStock', { name: event.name, quantity: formatNumber(event.quantity) }),
+          t(event.quantity < 0 ? 'realtime.negativeStock' : 'realtime.lowStock', {
+            name: event.name,
+            quantity: formatNumber(Math.abs(event.quantity)),
+          }),
         ),
       )
       // Events may have been missed while disconnected, so refetch once the link is back.

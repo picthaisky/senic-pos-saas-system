@@ -2,11 +2,38 @@
 # Serving the app and the API from one origin means no CORS, and the refresh-token cookie
 # (SameSite=Strict, Path=/api/auth) is sent without any extra configuration.
 
+# How long a browser may keep each answer.
+map $uri $pos_cache_control {
+    # The page, the service worker and its manifest decide what the app updates to: they must
+    # always be revalidated, or browsers would keep running an old version.
+    default        "no-cache";
+    ~^/health(/|$) "no-store";
+    # Vite puts a content hash in every file name under /assets, so they never change.
+    ~^/assets/     "public, max-age=31536000, immutable";
+    # The API sets its own; an empty value means nginx adds no header.
+    ~^/(api|hubs)/ "";
+}
+
 server {
     listen 80;
     server_name _;
+    server_tokens off;
     root /usr/share/nginx/html;
     index index.html;
+
+    # Set once here: a location that adds a header of its own would lose all of these.
+    # Not "always": the 404 of a file that a deployment has not brought yet must not be kept for a year.
+    add_header Cache-Control $pos_cache_control;
+    add_header X-Content-Type-Options "nosniff" always;
+    # The sign-in links of the platform carry their token in the fragment, which browsers never
+    # send; no referrer either.
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+    # The build has no inline script or style and loads nothing from another origin
+    # (deploy/web-headers.test.mjs). blob: is the preview of a picture before it is uploaded.
+    # 'self' covers the WebSocket of /hubs; a browser too old to know that uses plain requests.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
 
     gzip on;
     gzip_types text/css application/javascript application/json image/svg+xml application/manifest+json;
@@ -17,7 +44,6 @@ server {
     location /health {
         proxy_pass ${API_UPSTREAM};
         proxy_set_header Host $host;
-        add_header Cache-Control "no-store";
     }
 
     # The integration API of the tenants platform is never served to the public. The API only
@@ -32,6 +58,8 @@ server {
         # The largest upload the API takes is a 5 MB file of items; nginx alone would stop at 1 MB.
         client_max_body_size 6m;
         proxy_pass ${API_UPSTREAM};
+        # Set above for every answer; the API sends it with pictures too.
+        proxy_hide_header X-Content-Type-Options;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -49,22 +77,23 @@ server {
         proxy_read_timeout 1h;
     }
 
-    # Vite puts a content hash in every file name under /assets, so they never change.
+    # A missing file must be a 404, not the page: a browser would keep the page as the script.
     location /assets/ {
-        add_header Cache-Control "public, max-age=31536000, immutable";
         try_files $uri =404;
     }
 
-    # These must always be revalidated, or browsers would keep running an old version:
-    # the service worker and its manifest decide what the app updates to.
-    location ~ ^/(index\.html|sw\.js|registerSW\.js|workbox-.*\.js|manifest\.webmanifest)$ {
-        add_header Cache-Control "no-cache";
+    location ~ ^/(index\.html|theme-init\.js|sw\.js|registerSW\.js|workbox-.*\.js)$ {
+        try_files $uri =404;
+    }
+
+    # nginx's own list has no type for this ending.
+    location = /manifest.webmanifest {
+        default_type application/manifest+json;
         try_files $uri =404;
     }
 
     # Single-page app: any other path is a client-side route.
     location / {
-        add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
     }
 }

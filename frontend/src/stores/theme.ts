@@ -2,7 +2,7 @@ import { create } from 'zustand'
 
 export type Theme = 'light' | 'dark'
 
-// index.html reads the same key before first paint to avoid a flash of the wrong theme.
+// public/theme-init.js reads the same key before first paint to avoid a flash of the wrong theme.
 const STORAGE_KEY = 'senic.theme'
 
 function initialTheme(): Theme {

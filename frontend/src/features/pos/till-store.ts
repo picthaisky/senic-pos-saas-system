@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { VatSettings } from '@/features/shop/pricing'
 import type { QueuedOrder } from './offline/db'
 import type { CreateOrder, Order } from './types'
 
@@ -23,6 +24,8 @@ export type TillPhase =
 export interface Bill {
   request: CreateOrder
   summary: QueuedOrder['summary']
+  /** How the shop charges VAT, as far as this device knew; null when it had never been told. */
+  vat?: VatSettings | null
 }
 
 export type SaleOutcome =
@@ -44,6 +47,8 @@ export interface SaleRefusal {
   params?: Record<string, string | number | null>
   /** For a reason without a code this app knows. */
   message: string
+  /** What was turned down. */
+  request: CreateOrder
 }
 
 interface TillState {
@@ -52,6 +57,8 @@ interface TillState {
   bill: Bill | null
   outcome: SaleOutcome | null
   refusal: SaleRefusal | null
+  /** After a refusal: the items and settings are being loaded again. */
+  reloading: boolean
   /** The last bill the server recorded for this user on this page load, to print it again. */
   lastBill: Order | null
 }
@@ -61,6 +68,7 @@ const start: TillState = {
   bill: null,
   outcome: null,
   refusal: null,
+  reloading: false,
   lastBill: null,
 }
 

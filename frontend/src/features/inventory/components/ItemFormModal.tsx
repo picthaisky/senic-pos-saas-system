@@ -3,13 +3,13 @@ import { ImageOff, Trash2 } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import { z } from 'zod'
+import { z } from '@/lib/zod'
 import { Button, Input, Modal } from '@/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { leaveOnWheel } from '@/features/pos/components/number-field'
 import { FormError } from '@/features/reports/shared/FormError'
 import { errorMessage } from '@/lib/api'
-import { shrinkImage } from '@/lib/shrink-image'
+import { PICTURE_SIDE, shrinkImage, SMALL_SIDE } from '@/lib/shrink-image'
 import { toast } from '@/stores/toast'
 import { INVENTORY_KEY, inventoryApi, useInventoryCategories, useSaveInventoryItem } from '../api'
 import type { InventoryItem } from '../types'
@@ -57,16 +57,17 @@ export function ItemFormModal({ item, onClose, onDelete }: ItemFormModalProps) {
       category: z.string().trim(),
       price: money,
       cost: money,
-      quantity: count,
+      // The stock as it is may be below 0 and is no error: only a number typed here is checked.
+      quantity: item && item.quantity < 0 ? z.union([z.literal(item.quantity), count]) : count,
       minimumStock: count,
       isActive: z.boolean(),
     })
-  }, [t])
+  }, [t, item])
 
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -83,12 +84,15 @@ export function ItemFormModal({ item, onClose, onDelete }: ItemFormModalProps) {
   })
 
   const onSubmit = handleSubmit((values) => {
-    const { sku, barcode, isActive, ...shared } = values
+    const { sku, barcode, isActive, quantity, ...shared } = values
     const common = { ...shared, category: shared.category || null }
+    // Only a count that was entered is sent. The number this form opened with may be old by now,
+    // and would undo the sales made since.
+    const counted = dirtyFields.quantity ? { quantity } : {}
     save.mutate(
       item
-        ? { id: item.id, item: { ...common, isActive } }
-        : { item: { ...common, sku, barcode: barcode || null } },
+        ? { id: item.id, item: { ...common, ...counted, isActive } }
+        : { item: { ...common, quantity, sku, barcode: barcode || null } },
       {
         onSuccess: (saved) => void finish(saved.id),
       },
@@ -100,7 +104,13 @@ export function ItemFormModal({ item, onClose, onDelete }: ItemFormModalProps) {
     try {
       if (picked) {
         setSendingPicture(true)
-        await inventoryApi.setImage(id, await shrinkImage(picked))
+        const small = await shrinkImage(picked, SMALL_SIDE)
+        await inventoryApi.setImage(
+          id,
+          await shrinkImage(picked, PICTURE_SIDE),
+          // This browser cannot decode the file: then there is no small one.
+          small === picked ? undefined : small,
+        )
       } else if (removed && item?.imageUrl) {
         setSendingPicture(true)
         await inventoryApi.removeImage(id)
@@ -237,6 +247,7 @@ export function ItemFormModal({ item, onClose, onDelete }: ItemFormModalProps) {
           min="0"
           onWheel={leaveOnWheel}
           inputMode="numeric"
+          hint={item ? t('inventory.countHint') : undefined}
           error={errors.quantity?.message}
           {...register('quantity', { valueAsNumber: true })}
         />

@@ -176,6 +176,8 @@ describe('the copy of the items on this device', () => {
 
   it('keeps the lines when it could not be downloaded after a refusal', async () => {
     await till.syncCatalog()
+    // Or the copy would be as new as the refusal, to the millisecond.
+    await new Promise((done) => setTimeout(done, 5))
     till.cart().addItem(testItem({ id: 'tea', name: 'Tea', barcode: null }))
     server.items = []
     server.orders = [{ status: 404 }]
@@ -183,6 +185,26 @@ describe('the copy of the items on this device', () => {
     await till.pay()
     await new Promise((done) => setTimeout(done, 50))
     expect(till.cart().lines).toHaveLength(1)
+  })
+
+  it('never holds what an item costs the shop, whoever downloaded it', async () => {
+    const costs = async () =>
+      (await till.offlineDb.getCatalog(TENANT))!.items.filter((item) => 'cost' in item)
+    expect(server.items[0].cost).toBe(6)
+    await till.syncCatalog()
+    expect(await costs()).toEqual([])
+    await till.keepOnDevice(testItem({ id: 'tea' }))
+    expect((await till.offlineDb.getCatalog(TENANT))!.items).toHaveLength(2)
+    expect(await costs()).toEqual([])
+    expect(till.useCatalog.getState().items.some((item) => 'cost' in item)).toBe(false)
+
+    // A copy that an older version of the app left on this device is cleaned when it is read.
+    await till.offlineDb.changeCatalog(TENANT, (copy) => ({ ...copy!, items: [testItem()] }))
+    expect(await costs()).toHaveLength(1)
+    await till.loadCatalog({ again: true })
+    expect(till.useCatalog.getState().items).toMatchObject([{ id: 'water', price: 10 }])
+    expect(till.useCatalog.getState().items.some((item) => 'cost' in item)).toBe(false)
+    expect(await costs()).toEqual([])
   })
 
   it('does not become a shop of one item when there is no copy yet', async () => {

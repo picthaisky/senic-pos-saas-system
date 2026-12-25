@@ -9,15 +9,15 @@ public interface IInventoryItemRepository : IRepository<InventoryItem>
 
     /// <summary>
     /// Items of the tenant ordered by name. Each filter is optional: a null (or false for
-    /// <paramref name="lowStockOnly"/>) means "do not filter on this".
+    /// <paramref name="lowStockOnly"/> and <paramref name="negativeStockOnly"/>) means "do not filter on this".
     /// </summary>
-    Task<IEnumerable<InventoryItem>> SearchAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, CancellationToken cancellationToken = default);
+    Task<IEnumerable<InventoryItem>> SearchAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, bool negativeStockOnly, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// One page of the same search. <paramref name="sort"/> is a field of
     /// <see cref="SortFields.Inventory"/>; null sorts by name.
     /// </summary>
-    Task<PagedList<InventoryItem>> SearchPageAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, SortSpec? sort, int skip, int take, CancellationToken cancellationToken = default);
+    Task<PagedList<InventoryItem>> SearchPageAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, bool negativeStockOnly, SortSpec? sort, int skip, int take, CancellationToken cancellationToken = default);
 
     /// <summary>The distinct, non-empty categories of the tenant's items, in alphabetical order.</summary>
     Task<IReadOnlyList<string>> GetCategoriesAsync(Guid tenantId, CancellationToken cancellationToken = default);

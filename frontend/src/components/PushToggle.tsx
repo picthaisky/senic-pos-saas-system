@@ -78,6 +78,8 @@ export function usePushToggle() {
   return {
     state: eligible && works ? state : null,
     locked: receives && !included && 'PushManager' in window,
+    /** An iPhone or iPad has notifications only in the app on its home screen. */
+    installFirst: eligible && state === 'install-first',
     busy,
     toggle,
   }

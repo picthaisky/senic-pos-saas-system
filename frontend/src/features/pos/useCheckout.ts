@@ -4,15 +4,18 @@ import { DASHBOARD_KEY } from '@/features/dashboard/api'
 import { INVENTORY_KEY } from '@/features/inventory/api'
 import {
   lineDiscountOf,
+  maxDiscountOf,
   maxRedeemablePoints,
   pointsDiscountOf,
   pointsFor,
 } from '@/features/shop/pricing'
+import { hasAnyRole, useAuthStore } from '@/stores/auth'
 import { useNetworkStore } from '@/stores/network'
 import { cartProblems, cartTotals, useCartStore } from './cart-store'
 import { openPayment, retrySale, sendSale } from './sale'
 import { useScanList } from './scan/scan-list'
 import { type Bill, useTillStore } from './till-store'
+import type { CreateOrder } from './types'
 import { useTillSettings } from './useTillSettings'
 
 /** Why the bill cannot be paid at this moment. */
@@ -26,11 +29,20 @@ export type PaymentBlock =
   | 'settings'
   /** A discount is larger than what it is taken off (`problems` says which). */
   | 'discount'
+  /** More discount than the shop lets a cashier give. */
+  | 'discountLimit'
   /**
    * Fewer points can be used than when the payment step was opened (no connection, or a smaller
    * balance), so the amount the customer was told is not the amount any more.
    */
   | 'points'
+
+/** Two amounts in baht, compared in whole satang. */
+const exceeds = (amount: number, max: number) => Math.round(amount * 100) > Math.round(max * 100)
+
+/** Everything of a sale that decides its amount; how it is paid does not. */
+const pricedParts = ({ customerId, discountAmount, pointsRedeemed, items }: CreateOrder) =>
+  JSON.stringify([customerId, discountAmount, pointsRedeemed ?? 0, items])
 
 /**
  * The bill in the cart: its amounts, what stands in the way of paying it, and the steps to pay.
@@ -40,6 +52,7 @@ export function useCheckout(customer?: { id: string; loyaltyPoints: number }) {
   const cart = useCartStore()
   const phase = useTillStore((state) => state.phase)
   const bill = useTillStore((state) => state.bill)
+  const refusal = useTillStore((state) => state.refusal)
   const isScanning = useScanList((state) => state.waiting.length > 0)
   const online = useNetworkStore((state) => state.online)
   const { shop, state: settings } = useTillSettings()
@@ -71,6 +84,20 @@ export function useCheckout(customer?: { id: string; loyaltyPoints: number }) {
   )
   const problems = cartProblems(cart.lines, cart.billDiscount)
 
+  // The shop may limit what a cashier gives away; the server checks it too, for a sale at the
+  // counter. Offline this is the only check, with the limit as this device last saw it.
+  const isManager = useAuthStore((state) => hasAnyRole(state.user, ['Admin', 'Owner']))
+  const limitPercent = shop.cashierMaxDiscountPercent
+  const maxDiscount = maxDiscountOf(totals.gross, limitPercent)
+  const discountLimit =
+    isManager || limitPercent >= 100
+      ? null
+      : {
+          percent: limitPercent,
+          max: maxDiscount,
+          isExceeded: exceeds(totals.lineDiscounts + totals.billDiscount, maxDiscount),
+        }
+
   let blocked: PaymentBlock | null = null
   if (cart.locked) blocked = 'locked'
   else if (cart.lines.length === 0) blocked = 'empty'
@@ -78,34 +105,46 @@ export function useCheckout(customer?: { id: string; loyaltyPoints: number }) {
   else if (settings === 'loading') blocked = 'settings'
   else if (problems.billDiscount || Object.keys(problems.lineDiscounts).length > 0)
     blocked = 'discount'
+  else if (discountLimit?.isExceeded) blocked = 'discountLimit'
   else if (phase === 'paying' && cart.pointsToRedeem > pointsUsed) blocked = 'points'
 
-  function currentBill(): Bill {
-    return {
-      request: {
-        customerId: cart.customerId,
-        paymentMethod: cart.paymentMethod,
-        discountAmount: totals.billDiscount,
-        pointsRedeemed: pointsUsed,
-        notes: null,
-        clientOrderId: cart.clientOrderId,
-        items: cart.lines.map((line) => ({
-          inventoryItemId: line.inventoryItemId,
-          quantity: line.quantity,
-          discount: lineDiscountOf(line),
-        })),
-      },
-      summary: {
-        lines: cart.lines.map(({ name, quantity, unitPrice }) => ({ name, quantity, unitPrice })),
-        total: totals.total,
-      },
-    }
+  const request: CreateOrder = {
+    customerId: cart.customerId,
+    paymentMethod: cart.paymentMethod,
+    discountAmount: totals.billDiscount,
+    pointsRedeemed: pointsUsed,
+    notes: null,
+    clientOrderId: cart.clientOrderId,
+    items: cart.lines.map((line) => ({
+      inventoryItemId: line.inventoryItemId,
+      quantity: line.quantity,
+      discount: lineDiscountOf(line),
+    })),
   }
+  // The server has said what exactly this sale comes to. Its word counts, also when the new prices
+  // could not be loaded: otherwise the same amount would be sent and refused again and again.
+  const said =
+    refusal?.code === 'sale_total_changed' && pricedParts(refusal.request) === pricedParts(request)
+      ? Number(refusal.params?.netAmount)
+      : NaN
+  const total = Number.isFinite(said) ? said : totals.total
+
+  const currentBill = (): Bill => ({
+    request,
+    summary: {
+      lines: cart.lines.map(({ name, quantity, unitPrice }) => ({ name, quantity, unitPrice })),
+      total,
+    },
+    vat:
+      settings === 'missing'
+        ? null
+        : { vatMode: shop.vatMode, vatRatePercent: shop.vatRatePercent },
+  })
 
   async function andRefresh(sending: Promise<void>) {
     await sending
-    const { phase: now, outcome, refusal } = useTillStore.getState()
-    if (refusal?.code === 'not_enough_points') {
+    const { phase: now, outcome, refusal: reason } = useTillStore.getState()
+    if (reason?.code === 'not_enough_points') {
       void queryClient.invalidateQueries({ queryKey: CUSTOMERS_KEY })
     }
     if (now !== 'done' || outcome?.kind !== 'sent') return
@@ -124,17 +163,19 @@ export function useCheckout(customer?: { id: string; loyaltyPoints: number }) {
     settings,
     totals,
     problems,
+    /** Null when this person may give any discount. */
+    discountLimit,
     blocked,
     /** What the customer is asked for. On a bill being sent, the amount it was sent with. */
-    amountDue: bill?.summary.total ?? totals.total,
+    amountDue: bill?.summary.total ?? total,
     /** Discounts make the goods free: ask before `pay`. */
-    isFree: cart.lines.length > 0 && totals.total === 0,
+    isFree: cart.lines.length > 0 && total === 0,
     points: {
       canUse: canUsePoints,
       balance,
       max: maxPoints,
       used: pointsUsed,
-      toEarn: cart.customerId ? pointsFor(totals.total, shop.bahtPerPoint) : 0,
+      toEarn: cart.customerId ? pointsFor(total, shop.bahtPerPoint) : 0,
     },
     openPayment: () => {
       if (blocked) return

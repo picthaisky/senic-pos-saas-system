@@ -10,6 +10,7 @@ import {
   LogOut,
   type LucideIcon,
   Moon,
+  ReceiptText,
   Sun,
 } from 'lucide-react'
 import {
@@ -25,14 +26,14 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePushToggle } from '@/components/PushToggle'
-import { installApp, useInstallPrompt } from '@/components/pwa-install'
+import { installApp, useCanInstall } from '@/components/install/install'
 import { Button, ConfirmDialog, Spinner } from '@/components/ui'
 import { signOut, type SignOutQuestion, useSignOutQuestion } from '@/features/auth/sign-out'
 import { exportQueue } from '@/features/pos/offline/export'
 import { useOrderQueue } from '@/features/pos/offline/queue'
 import { useShopSettings } from '@/features/shop/api'
 import { cn } from '@/lib/cn'
-import { type User, useAuthStore } from '@/stores/auth'
+import { hasAnyRole, type User, useAuthStore } from '@/stores/auth'
 import { useNetworkStore } from '@/stores/network'
 import { useThemeStore } from '@/stores/theme'
 import { toast } from '@/stores/toast'
@@ -43,6 +44,9 @@ const ChangePasswordModal = lazy(() =>
   import('@/features/auth/components/ChangePasswordModal').then((m) => ({
     default: m.ChangePasswordModal,
   })),
+)
+const OwnSalesModal = lazy(() =>
+  import('@/features/orders/components/OwnSalesModal').then((m) => ({ default: m.OwnSalesModal })),
 )
 const RestoreQueueButton = lazy(() =>
   import('@/features/pos/components/RestoreQueueButton').then((m) => ({
@@ -58,6 +62,7 @@ export function UserMenu() {
   const panelId = useId()
   const [open, setOpen] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
+  const [showingSales, setShowingSales] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   // What was found when "sign out" was pressed. It is asked about until it is answered, also
   // when the last waiting sale is sent meanwhile.
@@ -112,6 +117,14 @@ export function UserMenu() {
             push={push}
             signingOut={signingOut}
             onClose={() => setOpen(false)}
+            onOwnSales={() => {
+              closeForDialog()
+              setShowingSales(true)
+            }}
+            onInstall={() => {
+              closeForDialog()
+              void installApp()
+            }}
             onChangePassword={() => {
               closeForDialog()
               setChangingPassword(true)
@@ -131,6 +144,11 @@ export function UserMenu() {
       {changingPassword && (
         <Suspense>
           <ChangePasswordModal onClose={() => setChangingPassword(false)} />
+        </Suspense>
+      )}
+      {showingSales && (
+        <Suspense>
+          <OwnSalesModal onClose={() => setShowingSales(false)} />
         </Suspense>
       )}
       <SignOutDialog
@@ -216,7 +234,11 @@ function Panel({
     <div
       ref={panel}
       id={id}
-      style={{ top: place.top, right: place.right, maxHeight: `calc(100dvh - ${place.top + 8}px)` }}
+      style={{
+        top: place.top,
+        right: place.right,
+        maxHeight: `calc(100dvh - ${place.top + 8}px - env(safe-area-inset-bottom))`,
+      }}
       className="fixed inset-auto z-50 m-0 w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-border bg-surface p-2 text-fg shadow-dropdown"
     >
       {children}
@@ -229,6 +251,8 @@ function MenuContent({
   push,
   signingOut,
   onClose,
+  onOwnSales,
+  onInstall,
   onChangePassword,
   onSignOut,
 }: {
@@ -236,6 +260,8 @@ function MenuContent({
   push: ReturnType<typeof usePushToggle>
   signingOut: boolean
   onClose: () => void
+  onOwnSales: () => void
+  onInstall: () => void
   onChangePassword: () => void
   onSignOut: () => void
 }) {
@@ -243,10 +269,16 @@ function MenuContent({
   const online = useNetworkStore((state) => state.online)
   const theme = useThemeStore((state) => state.theme)
   const toggleTheme = useThemeStore((state) => state.toggleTheme)
-  const canInstall = useInstallPrompt((state) => state.event !== null)
-  const shopName = useShopSettings().data?.shopName
+  const canInstall = useCanInstall()
+  const shop = useShopSettings().data
+  const shopName = shop?.shopName
   const maySell = useMaySell()
   const role = useRoleName(user)
+  // An older API does not send the setting, and has no such figures either.
+  const seesOwnSales =
+    maySell &&
+    shop?.cashierSeesOwnSales !== undefined &&
+    (shop.cashierSeesOwnSales || hasAnyRole(user, ['Admin', 'Owner']))
 
   return (
     <>
@@ -257,6 +289,11 @@ function MenuContent({
         {shopName && <p className="text-sm break-words text-muted">{shopName}</p>}
       </div>
 
+      {seesOwnSales && (
+        <MenuButton icon={ReceiptText} onClick={onOwnSales}>
+          {t('ownSales.title')}
+        </MenuButton>
+      )}
       <MenuButton
         icon={Languages}
         // The name of the other language, in that language.
@@ -295,14 +332,11 @@ function MenuContent({
           </MenuButton>
         )
       )}
+      {canInstall && push.installFirst && (
+        <p className="px-3 pt-2 pb-1 pl-11 text-sm text-muted">{t('push.installFirst')}</p>
+      )}
       {canInstall && (
-        <MenuButton
-          icon={Download}
-          onClick={() => {
-            onClose()
-            void installApp()
-          }}
-        >
+        <MenuButton icon={Download} onClick={onInstall}>
           {t('pwa.install')}
         </MenuButton>
       )}

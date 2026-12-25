@@ -12,7 +12,10 @@ export interface CatalogSnapshot {
 
 /**
  * A sale kept on this device until the server has answered. The shape is shared with older
- * releases (a till may be rolled back while sales wait) and with the backup file: add nothing.
+ * releases (a till may be rolled back while sales wait) and with the backup file. Its first form
+ * is that of b9f9c01; since then only optional fields inside `request` were added, which an older
+ * release posts as they are: `request.offline` and `unitPrice` of its items. Add nothing else:
+ * no other field, no other status, no new database version. A test in sale.test.ts holds to it.
  */
 export interface QueuedOrder {
   /** Same id as `request.clientOrderId`; the server uses it to ignore duplicates. */
@@ -80,6 +83,8 @@ export const offlineDb = {
     (await (await db()).getAllFromIndex('orderQueue', 'byTenant', tenantId)).sort((a, b) =>
       a.createdAt.localeCompare(b.createdAt),
     ),
+  /** Of every shop that used this browser. */
+  countOrders: async () => (await db()).count('orderQueue'),
   getOrder: async (clientOrderId: string) => (await db()).get('orderQueue', clientOrderId),
   /**
    * Changes an order that is still there, as one step. An order another tab has sent or

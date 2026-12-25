@@ -10,7 +10,10 @@ public class LoginCodeDto
     public string? LoginCode { get; set; }
 }
 
-/// <summary>GET and PUT /api/shop-settings. PUT replaces every field.</summary>
+/// <summary>
+/// GET and PUT /api/shop-settings. PUT replaces every field, except the nullable ones that say
+/// otherwise: an older app does not send them, and must not reset them without anyone knowing.
+/// </summary>
 public class ShopSettingsDto
 {
     [StringLength(200)]
@@ -45,4 +48,11 @@ public class ShopSettingsDto
 
     [StringLength(500)]
     public string? ReceiptFooter { get; set; }
+
+    /// <summary>The most a cashier may take off a bill, in percent; 100 = no limit. Null in a PUT keeps the present value.</summary>
+    [Range(0, 100)]
+    public decimal? CashierMaxDiscountPercent { get; set; }
+
+    /// <summary>Whether cashiers may look at their own sales of the day. Null in a PUT keeps the present value.</summary>
+    public bool? CashierSeesOwnSales { get; set; }
 }

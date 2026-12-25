@@ -1,5 +1,13 @@
 import type { UseQueryResult } from '@tanstack/react-query'
-import { BadgeCheck, CircleCheck, Clock, Coins, type LucideIcon, PackageOpen } from 'lucide-react'
+import {
+  BadgeCheck,
+  CircleCheck,
+  ClipboardList,
+  Clock,
+  Coins,
+  type LucideIcon,
+  PackageOpen,
+} from 'lucide-react'
 import { lazy, type ReactNode, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { planNotice } from '@/components/layout/plan-notice'
@@ -40,9 +48,25 @@ export function AttentionCard({ summary, report, period, periodParams }: Attenti
   // Only the Admin and the Owner can do something about the plan.
   const planText = may('/subscription') ? planNotice(plan.data, t) : null
   const lowStock = summary.data?.lowStockCount ?? 0
+  const negativeStock = summary.data?.negativeStockCount ?? 0
   const withoutCost = report.data?.totals.salesWithoutCost ?? 0
 
   const rows: ReactNode[] = []
+  if (negativeStock > 0) {
+    rows.push(
+      <Row
+        key="negative"
+        icon={ClipboardList}
+        title={t('dashboard.negativeStock', { number: negativeStock })}
+        action={
+          may('/inventory') && (
+            // Without "on sale": an item closed since is counted as well.
+            <OpenLink to="/inventory?negativeStock=1">{t('dashboard.viewNegativeStock')}</OpenLink>
+          )
+        }
+      />,
+    )
+  }
   if (lowStock > 0) {
     rows.push(
       <Row

@@ -1,4 +1,12 @@
-import { Banknote, ChevronDown, Download, Receipt, ShoppingBag, TriangleAlert } from 'lucide-react'
+import {
+  Banknote,
+  ChevronDown,
+  CloudUpload,
+  Download,
+  Receipt,
+  ShoppingBag,
+  TriangleAlert,
+} from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NoSalesIllustration } from '@/components/illustrations'
@@ -19,10 +27,10 @@ import { SalesChart } from '@/features/dashboard/components/SalesChart'
 import { useFeature } from '@/features/subscription/api'
 import { LockedFeatureButton } from '@/features/subscription/components/LockedFeatureButton'
 import { cn } from '@/lib/cn'
-import { saveFile } from '@/lib/export-csv'
+import { saveFile } from '@/lib/save-file'
 import { formatCurrency, formatDay, formatIsoDay, formatNumber } from '@/lib/format'
 import { toast } from '@/stores/toast'
-import { reportsApi, type SalesReport, useSalesReport } from '../api'
+import { type LateBills, reportsApi, type SalesReport, useSalesReport } from '../api'
 import { useAddress } from '../shared/address'
 import { cannotLoad } from '../shared/load'
 import { LoadProblem } from '../shared/LoadProblem'
@@ -115,6 +123,7 @@ export function ReportsPage() {
                 </p>
               </div>
             )}
+            {data.late && <LateSales late={data.late} />}
             <Card className="min-w-0">
               <ChipGroup label={t('reports.view')} scroll>
                 {VIEWS.map((option) => (
@@ -236,6 +245,44 @@ function Totals({ totals, period }: { totals: SalesReport['totals']; period: Per
   )
 }
 
+/** Which part of the figures came later, and what of it may concern a VAT return already filed. */
+function LateSales({ late }: { late: NonNullable<SalesReport['late']> }) {
+  const { t } = useTranslation()
+  const { afterMonthEnd, cancelledAfterMonthEnd } = late
+  const overMonth = afterMonthEnd.orderCount > 0
+  const cancelled = cancelledAfterMonthEnd.orderCount > 0
+  if (late.orderCount === 0 && !cancelled) return null
+  const values = (bills: LateBills) => ({
+    count: bills.orderCount,
+    amount: formatCurrency(bills.netSales),
+    tax: formatCurrency(bills.taxAmount),
+  })
+  return (
+    <section
+      aria-label={t('reports.late.title')}
+      className={cn(
+        'flex items-start gap-2 rounded-xl px-4 py-3 text-sm',
+        overMonth || cancelled ? 'bg-warning-soft' : 'border border-border bg-surface',
+      )}
+    >
+      <CloudUpload className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
+      <div className="flex min-w-0 flex-col gap-1">
+        {late.orderCount > 0 && (
+          <p>
+            {t('reports.late.included', {
+              count: late.orderCount,
+              amount: formatCurrency(late.netSales),
+            })}
+          </p>
+        )}
+        {overMonth && <p>{t('reports.late.afterMonth', values(afterMonthEnd))}</p>}
+        {cancelled && <p>{t('reports.late.cancelled', values(cancelledAfterMonthEnd))}</p>}
+        {(overMonth || cancelled) && <p className="font-medium">{t('reports.late.vat')}</p>}
+      </div>
+    </section>
+  )
+}
+
 function Explanation() {
   const { t } = useTranslation()
   return (
@@ -251,6 +298,7 @@ function Explanation() {
         <p>{t('reports.note')}</p>
         <p>{t('reports.profitNote')}</p>
         <p>{t('reports.cancelNote')}</p>
+        <p>{t('reports.late.note')}</p>
       </div>
     </details>
   )
@@ -325,6 +373,25 @@ function ReportTable({ view, report, onlyWithoutCost }: ReportTableProps) {
         cell: (row) => moneyOrDash(row.profit),
       },
     ]
+  }
+
+  const givenDiscounts: Column<SalesReport['byCashier'][number]> = {
+    key: 'discounts',
+    header: t('reports.givenDiscounts'),
+    align: 'right',
+    cell: ({ discounts = 0, discountedOrderCount = 0 }) => (
+      <>
+        {formatCurrency(discounts)}
+        {discountedOrderCount > 0 && (
+          <span className="block text-xs text-muted">
+            {t('reports.discountedBills', {
+              count: discountedOrderCount,
+              number: formatNumber(discountedOrderCount),
+            })}
+          </span>
+        )}
+      </>
+    ),
   }
 
   const category = (name: string | null) =>
@@ -424,6 +491,9 @@ function ReportTable({ view, report, onlyWithoutCost }: ReportTableProps) {
                 row.name ?? <span className="text-muted">{t('reports.unknownCashier')}</span>,
             },
             ...sales<SalesReport['byCashier'][number]>(),
+            ...(report.byCashier.some((row) => row.discounts !== undefined)
+              ? [givenDiscounts]
+              : []),
           ]}
           rows={report.byCashier}
           rowKey={(row) => row.userId ?? ''}

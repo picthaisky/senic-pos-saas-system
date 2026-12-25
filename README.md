@@ -46,15 +46,16 @@
 
 | หมวด | สิ่งที่ทำได้ | โค้ดหลัก |
 | --- | --- | --- |
-| **ขายหน้าร้าน** | ค้นหา/สแกนบาร์โค้ด (เครื่องสแกนแบบคีย์บอร์ด) · ตะกร้า · เลือกลูกค้าและวิธีชำระ · บิลเป็น `Completed` ทันที · กันบิลซ้ำด้วย `clientOrderId` · ตรวจสต็อกพร้อม row version (xmin) และ retry | `OrderService.cs`, `frontend/src/features/pos/` |
-| **ส่วนลดและ VAT** | ส่วนลดรายบรรทัดและท้ายบิล หักก่อนคิด VAT · โหมด VAT None / Inclusive / Exclusive · ปัดเศษครั้งเดียวต่อบิล (half away from zero) · โหมดและอัตราถูกบันทึกไว้กับบิล | `Domain/Common/OrderPricing.cs` |
+| **ขายหน้าร้าน** | ค้นหา/สแกนบาร์โค้ด (เครื่องสแกนแบบคีย์บอร์ด) · ตะกร้า · เลือกลูกค้าและวิธีชำระ · บิลเป็น `Completed` ทันที · กันบิลซ้ำด้วย `clientOrderId` · ถ้ายอดไม่ตรงกับที่แคชเชียร์เห็นหรือสินค้าปิดการขายแล้ว ยังไม่บันทึกและให้ยืนยันยอดใหม่ (`expectedNetAmount` เฉพาะบิลออนไลน์) · ตรวจสต็อกพร้อม row version (xmin) และ retry | `OrderService.cs`, `frontend/src/features/pos/` |
+| **ส่วนลดและ VAT** | ส่วนลดรายบรรทัดและท้ายบิล หักก่อนคิด VAT · เจ้าของร้านตั้งเพดานส่วนลดของแคชเชียร์ได้ (เริ่มที่ 100% คือไม่จำกัด) · โหมด VAT None / Inclusive / Exclusive · ปัดเศษครั้งเดียวต่อบิล (half away from zero) · โหมดและอัตราถูกบันทึกไว้กับบิล | `Domain/Common/OrderPricing.cs` |
 | **ใบเสร็จ** | พิมพ์ผ่านเบราว์เซอร์ และ PDF ภาษาไทย (QuestPDF) ที่ `GET /api/orders/{id}/receipt` — ระบุชัดว่า *"เอกสารนี้ไม่ใช่ใบกำกับภาษี"* | `Infrastructure/Reports/ReceiptPdf.cs` |
-| **ยกเลิกบิล** | Admin/Owner ยกเลิกได้ · คืนสต็อก คืนแต้มที่แลก และกลับรายการแต้มที่ได้ · เรียกซ้ำได้อย่างปลอดภัย · บันทึก audit | `OrderService.CancelOrderAsync` |
-| **ขายออฟไลน์** | คิวบิลใน IndexedDB · ตัดสต็อกในเครื่อง · sync ตอนเปิดแอป ตอน login และตอนเน็ตกลับมา · บิลที่ถูกปฏิเสธถูกทำเครื่องหมายให้คนตรวจ · ส่งออก CSV / สำรอง JSON ไปเครื่องอื่นได้ | `frontend/src/features/pos/offline/` |
+| **ยกเลิกบิล** | Admin/Owner ยกเลิกได้ · หน้าจอบังคับกรอกเหตุผล (ไม่เกิน 200 ตัวอักษร) ซึ่งแสดงในบิลและ audit · คืนสต็อก คืนแต้มที่แลก และกลับรายการแต้มที่ได้ · เรียกซ้ำได้อย่างปลอดภัย · บันทึก audit | `OrderService.CancelOrderAsync` |
+| **ขายออฟไลน์** | คิวบิลใน IndexedDB · ตัดสต็อกในเครื่อง · sync ตอนเปิดแอป ตอน login และตอนเน็ตกลับมา · บันทึกด้วยเวลา ผู้ขาย และราคาตอนขาย แม้สต็อกติดลบ · บิลที่ถูกปฏิเสธถูกทำเครื่องหมายให้คนตรวจ และ Admin/Owner ทิ้งได้พร้อมเหตุผลซึ่ง server เก็บบันทึก · ส่งออก CSV / สำรอง JSON ไปเครื่องอื่นได้ | `frontend/src/features/pos/offline/` |
+| **แอปบนมือถือ (PWA)** | ติดตั้งจากเมนูผู้ใช้งานหรือหน้าเข้าสู่ระบบ พร้อมขั้นตอนของเครื่องที่ถืออยู่ (iPhone, Android, คอมพิวเตอร์ หรือเปิดจาก LINE) · ให้ส่งรายการขายที่ค้างก่อนติดตั้งบน iPhone · ตัวเลขบนไอคอนคือบิลที่รอส่ง · บันทึกไฟล์ในแอปบน iPhone ผ่านแผงแชร์ | `frontend/src/components/install/`, `frontend/src/lib/save-file.ts` |
 | **หลายเครื่องขายพร้อมกัน** | ขายพร้อมกันหลายเครื่องได้อย่างปลอดภัย (row version + `clientOrderId`) | — |
-| **สินค้าและสต็อก** | CRUD · หมวดหมู่ · สินค้าใกล้หมด · รูปสินค้า (≤ 2 MB, jpg/png/webp) · นำเข้า CSV/xlsx พร้อม dry run ที่ไม่แตะสต็อก · ต้นทุนต่อหน่วยถูกบันทึกกับรายการขาย | `InventoryController`, `ItemImportService` |
-| **ลูกค้าและแต้ม** | CRUD (ลบแบบ soft) · ได้แต้มอัตโนมัติ (`BahtPerPoint`) · แลกแต้มเป็นส่วนลด (`PointValueBaht`) · ให้/แลกแต้มด้วยมือ · ประวัติใน `LoyaltyTransaction` | `CustomerService` |
-| **รายงาน** | Dashboard (ยอดขาย จำนวนบิล ค่าเฉลี่ยต่อบิล สินค้าใกล้หมด ยอดรายวัน สินค้าขายดี) · รายงานขายตามวัน สินค้า หมวด แคชเชียร์ วิธีชำระ พร้อมต้นทุน กำไรขั้นต้น และ margin · ส่งออก xlsx (ตามแพ็กเกจ) | `DashboardService`, `SalesReportService` |
+| **สินค้าและสต็อก** | CRUD · หมวดหมู่ · สินค้าใกล้หมด · รูปสินค้า (≤ 2 MB, jpg/png/webp) พร้อมรูปเล็กสำหรับรายการ · นำเข้า CSV/xlsx พร้อม dry run ที่ไม่แตะสต็อก · ต้นทุนต่อหน่วยถูกบันทึกกับรายการขาย · API ไม่ส่งต้นทุนให้แคชเชียร์ | `InventoryController`, `ItemImportService` |
+| **ลูกค้าและแต้ม** | CRUD (ลบแบบ soft) · ค้นหาเบอร์โทรได้ไม่ว่าจะพิมพ์ขีดหรือเว้นวรรค · ได้แต้มอัตโนมัติ (`BahtPerPoint`) · แลกแต้มเป็นส่วนลด (`PointValueBaht`) · ให้/แลกแต้มด้วยมือ · ประวัติใน `LoyaltyTransaction` | `CustomerService` |
+| **รายงาน** | Dashboard (ยอดขาย จำนวนบิล ค่าเฉลี่ยต่อบิล สินค้าใกล้หมด ยอดรายวัน สินค้าขายดี) · รายงานขายตามวัน สินค้า หมวด แคชเชียร์ วิธีชำระ พร้อมต้นทุน กำไรขั้นต้น margin และส่วนลดที่แต่ละคนให้ · บอกบิลที่ส่งหลังวันขายและหลังสิ้นเดือน · แคชเชียร์เห็นยอดของตัวเองวันนี้ (เจ้าของร้านปิดได้) · ส่งออก xlsx (ตามแพ็กเกจ) | `DashboardService`, `SalesReportService` |
 | **แจ้งเตือนสด** | SignalR `/hubs/notifications`: `OrderCreated` (ผู้ดูรายงาน), `LowStock` (ผู้จัดการ) · Web Push (VAPID, ตามแพ็กเกจ) | `API/Realtime/`, `API/Push/` |
 | **ผู้ใช้** | CRUD · รีเซ็ต/เปลี่ยนรหัสผ่าน · กันลบ Owner คนสุดท้าย · เฉพาะ Admin จัดการ Admin · จำกัดที่นั่งด้วย `max_users` | `UsersController`, `UserService` |
 | **Audit log** | บันทึกอัตโนมัติแบบเพิ่มอย่างเดียว: สต็อก การยกเลิก แต้ม ผู้ใช้ และคำสั่งจากแพลตฟอร์ม · หน้าอ่าน audit ตามแพ็กเกจ (`audit_log`) | `Infrastructure/Data/AuditTrail.cs` |
@@ -70,8 +71,8 @@
 ### 1. การขาย (ออนไลน์)
 
 1. แคชเชียร์สแกนหรือค้นหาสินค้า ใส่ตะกร้า เลือกลูกค้า ส่วนลด และแต้มที่จะแลก
-2. เว็บส่ง `POST /api/orders` พร้อม `clientOrderId`
-3. ใน transaction เดียว เซิร์ฟเวอร์คิดราคาจากฐานข้อมูล (ไม่เชื่อราคาจากเครื่อง) ตรวจและตัดสต็อก หักส่วนลด แล้วคิด VAT จากนั้นแลกและให้แต้ม
+2. เว็บส่ง `POST /api/orders` พร้อม `clientOrderId` และยอดที่แคชเชียร์เห็น (`expectedNetAmount`)
+3. ใน transaction เดียว เซิร์ฟเวอร์คิดราคาจากฐานข้อมูล (ไม่เชื่อราคาจากเครื่อง) ตรวจและตัดสต็อก หักส่วนลด แล้วคิด VAT จากนั้นแลกและให้แต้ม — ถ้ายอดไม่ตรงกับที่แคชเชียร์เห็น ไม่บันทึกอะไรและตอบ `sale_total_changed` พร้อมยอดใหม่ หน้าขายแสดงยอดเดิมกับยอดใหม่ให้ยืนยันอีกครั้ง
 4. SignalR ส่ง `OrderCreated` และ `LowStock` เมื่อสินค้าข้ามจุดสั่งซื้อ
 5. พิมพ์ใบเสร็จผ่านเบราว์เซอร์หรือ PDF
 
@@ -79,12 +80,12 @@
 
 1. ส่งบิลไม่ได้เพราะเครือข่าย → บิลเข้าคิวใน IndexedDB และตัดสต็อกในเครื่อง
 2. `useOfflineSync` ส่งคิวจากเก่าสุดก่อนเมื่อกลับมาออนไลน์
-3. ส่งซ้ำไม่เกิดบิลซ้ำเพราะ `clientOrderId` · บิลที่ถูกปฏิเสธถูกทำเครื่องหมายให้คนตรวจ
+3. บิลในคิวไม่มี `expectedNetAmount` จึงไม่ถูกปฏิเสธเพราะราคาเปลี่ยน แต่มี `offline` (เวลาขาย ผู้ขาย การตั้งค่า VAT และยอดที่จ่าย) กับราคาตอนขาย server บันทึกตามนั้นแม้สต็อกติดลบ และแจ้งในบิลเมื่อมีสิ่งที่ต้องตรวจ · ส่งซ้ำไม่เกิดบิลซ้ำเพราะ `clientOrderId` · บิลที่ถูกปฏิเสธถูกทำเครื่องหมายให้คนตรวจ
 4. ย้ายคิวไปเครื่องอื่นได้ด้วยไฟล์สำรอง
 
 ### 3. ยกเลิกบิล
 
-Admin หรือ Owner สั่งยกเลิก → สถานะ `Cancelled` → คืนสต็อก คืนแต้มที่แลก กลับรายการแต้มที่ได้ → บันทึก audit
+Admin หรือ Owner กรอกเหตุผลและสั่งยกเลิก → สถานะ `Cancelled` → คืนสต็อก คืนแต้มที่แลก กลับรายการแต้มที่ได้ → บันทึก audit
 
 ### 4. เปิดร้านใหม่จากแพลตฟอร์ม
 
@@ -114,7 +115,7 @@ Admin หรือ Owner สั่งยกเลิก → สถานะ `Can
 - **Multi-tenancy:** global query filter ตาม `CurrentTenantId` ที่อ่านจาก claim `tenantId` ใน JWT
 - **ชั้นของโค้ด:** Clean Architecture แบบ services + repositories (`API → Application → Domain ← Infrastructure`)
 
-**ข้อมูลหลัก** (13 migrations): `Tenant` (รหัสร้านไม่ซ้ำ) · `User` (ไม่ซ้ำต่อร้าน+อีเมล) · `RefreshToken` (เก็บ hash) · `Order` → `OrderItem` (ราคาและต้นทุน ณ ตอนขาย) · `InventoryItem` (SKU/บาร์โค้ดไม่ซ้ำต่อร้าน) · `Customer` → `LoyaltyTransaction` · `ShopSettings` · `TenantEntitlement` · `PlatformAnnouncement` · `AuditLog` · `PushSubscription` · `OwnerRecovery` · `SupportSession`
+**ข้อมูลหลัก** (15 migrations): `Tenant` (รหัสร้านไม่ซ้ำ) · `User` (ไม่ซ้ำต่อร้าน+อีเมล) · `RefreshToken` (เก็บ hash) · `Order` → `OrderItem` (ราคาและต้นทุน ณ ตอนขาย) · `InventoryItem` (SKU/บาร์โค้ดไม่ซ้ำต่อร้าน) · `Customer` → `LoyaltyTransaction` · `ShopSettings` · `TenantEntitlement` · `PlatformAnnouncement` · `AuditLog` · `PushSubscription` · `OwnerRecovery` · `SupportSession`
 
 ---
 
@@ -140,9 +141,10 @@ Admin หรือ Owner สั่งยกเลิก → สถานะ `Can
 
 | การกระทำ | Admin | Owner | Cashier | Viewer |
 | --- | :-: | :-: | :-: | :-: |
-| ขาย (POS) | ✅ | ✅ | ✅ | |
-| ยกเลิกบิล | ✅ | ✅ | | |
+| ขาย (POS), ดูยอดของตัวเองวันนี้ | ✅ | ✅ | ✅ | |
+| ยกเลิกบิล, ทิ้งบิลออฟไลน์ที่ถูกปฏิเสธ | ✅ | ✅ | | |
 | ดูบิล, Dashboard, รายงาน | ✅ | ✅ | | ✅ |
+| เห็นต้นทุนสินค้า | ✅ | ✅ | | ✅ |
 | แก้สต็อก, นำเข้าสินค้า, รูปสินค้า, สินค้าใกล้หมด | ✅ | ✅ | | |
 | เพิ่มลูกค้า, ให้/แลกแต้ม | ✅ | ✅ | ✅ | |
 | แก้/ลบลูกค้า | ✅ | ✅ | | |
@@ -251,10 +253,11 @@ npm run dev
 
 | ชุด | คำสั่ง | ขนาดโดยประมาณ |
 | --- | --- | --- |
-| Backend | `cd backend && dotnet test` | ~344 tests (InMemory API + PostgreSQL ผ่าน Testcontainers หรือ `SENIC_TEST_POSTGRES`) |
-| Frontend unit | `cd frontend && npm test` | ~209 tests ใน 30 ไฟล์ |
-| E2E | `cd frontend && npm run e2e` | 17 Playwright tests |
-| คุณภาพโค้ด | `npm run lint` (oxlint) · `npm run format:check` · `npm run check:bundle` | — |
+| Backend | `cd backend && dotnet test` | ~911 tests (InMemory API + PostgreSQL ผ่าน Testcontainers หรือ `SENIC_TEST_POSTGRES`) |
+| Frontend unit | `cd frontend && npm test` | ~558 tests ใน 57 ไฟล์ |
+| E2E กับ stack จริง | `cd frontend && npm run e2e` | 21 Playwright tests |
+| E2E กับ API จำลอง | `cd frontend && npm run e2e:mock` | 32 Playwright tests |
+| คุณภาพโค้ด | `npm run lint` (oxlint) · `npm run format:check` · `npm run check:bundle` · `npm run check:pwa` | — |
 | ไฟล์ deploy | `node --test deploy/*.test.mjs` | — |
 | Contract | `node deploy/contract-check.mjs` | ตรวจคำตอบจริงกับ contract ของแพลตฟอร์ม |
 
@@ -295,11 +298,12 @@ Jenkins ไม่รัน contract check และ e2e ของทั้ง st
 
 ## ข้อจำกัดที่ทราบ
 
-- **ยังไม่มี:** กะ/ลิ้นชักเงินสด, คืนสินค้าหรือคืนเงินบางส่วน (`Refunded` มีแค่ใน enum), หลายสาขา (`ShopSettings.Branch` เป็นแค่ป้ายสาขา VAT), PromptPay/QR หรือ payment gateway, การคำนวณเงินทอน, เครื่องพิมพ์ ESC/POS/ลิ้นชัก, สแกนบาร์โค้ดด้วยกล้อง, ฟีเจอร์ร้านอาหาร, ใบกำกับภาษี — อยู่ในกลุ่ม "เติบโต" ของ [roadmap](docs/project/05-modules-capabilities-and-roadmap.md)
+- **ยังไม่มี:** กะ/ลิ้นชักเงินสด, คืนสินค้าหรือคืนเงินบางส่วน (`Refunded` มีแค่ใน enum), หลายสาขา (`ShopSettings.Branch` เป็นแค่ป้ายสาขา VAT), PromptPay/QR หรือ payment gateway, การบันทึกเงินที่รับและเงินทอน (คิดให้บนหน้าจอเท่านั้น), เครื่องพิมพ์ ESC/POS/ลิ้นชัก, สแกนบาร์โค้ดด้วยกล้อง, ฟีเจอร์ร้านอาหาร, ใบกำกับภาษี — อยู่ในกลุ่ม "เติบโต" ของ [roadmap](docs/project/05-modules-capabilities-and-roadmap.md)
 - **API ต้องรัน instance เดียว:** SignalR groups, คิว push และตัวนับ lockout อยู่ในหน่วยความจำ (ยังไม่มี Redis backplane)
 - **การบังคับใช้สิทธิ์จากแพลตฟอร์มปิดไว้เป็นค่าเริ่มต้น**
 - PDF ใบเสร็จใช้ข้อมูลร้าน ณ ตอนพิมพ์ ไม่ใช่ ณ ตอนขาย
 - ข้อความ validation รายช่องจากเซิร์ฟเวอร์เป็นภาษาอังกฤษและไม่มีรหัส (หน้าจอตรวจช่องเหล่านี้ก่อนส่ง) · `/api/users` และ `/api/inventory/low-stock` แบ่งหน้าได้เมื่อส่ง `page` แต่ถ้าไม่ส่งยังตอบเป็นรายการทั้งหมดเพื่อให้ client เก่าทำงานต่อได้
+- เรื่องภาษีของบิลที่มาถึงหลังยื่น ภ.พ.30, บิล ฿0.00 และการยกเลิกข้ามเดือน รอผู้ทำบัญชี ([รายการคำถาม](docs/project/10-ux-ui-modernization-plan.md#161-คำถามที่รอผู้ทำบัญชี))
 - ไม่มีรายงานความเคลื่อนไหวสต็อก (มีเพียง audit log)
 - เมื่อ 16 เครื่องขายสินค้าเดียวกันพร้อมกัน มีบิลถูกปฏิเสธ `sale_busy` ราว 4–8% ([แผนปรับปรุง](docs/project/09-improvement-plan.md))
 
@@ -312,6 +316,7 @@ Jenkins ไม่รัน contract check และ e2e ของทั้ง st
 | [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | Endpoints, สิทธิ์, รูปแบบ request/response, ประเด็นเปิด |
 | [docs/project/](docs/project/README.md) | งานวิจัย แผนแม่บท พิมพ์เขียว roadmap และแผนปรับปรุง |
 | [frontend/README.md](frontend/README.md) | Setup, โหมดจำลอง, พฤติกรรมออฟไลน์, ข้อตกลงของโค้ด |
+| [docs/mobile-guide.th.md](docs/mobile-guide.th.md) | คู่มือสำหรับร้าน: ติดตั้งและใช้ Senic POS บนมือถือและแท็บเล็ต |
 | [backend/README.md](backend/README.md) | Setup, การ login, การตั้งค่า |
 | [deploy/README.md](deploy/README.md) | Production stack, GitHub Actions, Jenkins, backup และการย้อนกลับ |
 | [docs/jenkins-guide.th.md](docs/jenkins-guide.th.md) | คู่มือ Jenkins: ตั้ง job, Harbor และ Portainer, เปิด deploy, ขึ้น release, ย้อนกลับ, แก้ปัญหา |

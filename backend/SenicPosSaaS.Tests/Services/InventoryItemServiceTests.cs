@@ -6,6 +6,7 @@ using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Application.Services;
 using SenicPosSaaS.Domain.Common;
 using SenicPosSaaS.Domain.Entities;
+using SenicPosSaaS.Domain.Enums;
 using SenicPosSaaS.Domain.Interfaces;
 
 namespace SenicPosSaaS.Tests.Services;
@@ -14,6 +15,7 @@ public class InventoryItemServiceTests
 {
     private readonly Mock<IInventoryItemRepository> _mockRepository;
     private readonly Mock<IEntitlementService> _entitlements;
+    private readonly Mock<ICurrentUser> _currentUser;
     private readonly InventoryItemService _service;
 
     public InventoryItemServiceTests()
@@ -23,7 +25,9 @@ public class InventoryItemServiceTests
         _entitlements = new Mock<IEntitlementService>(MockBehavior.Strict);
         _entitlements.Setup(e => e.ReserveItemsAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(NoTenantLock.Instance);
-        _service = new InventoryItemService(_mockRepository.Object, _entitlements.Object);
+        _currentUser = new Mock<ICurrentUser>();
+        _currentUser.SetupGet(u => u.Role).Returns(UserRole.Owner);
+        _service = new InventoryItemService(_mockRepository.Object, _entitlements.Object, _currentUser.Object);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { HOME_PATH } from '@/app/navigation'
+import { InstallLink } from '@/components/install/InstallLink'
 import { Button, Input } from '@/components/ui'
 import { errorMessage, getStatus } from '@/lib/api'
 import { env } from '@/lib/env'
@@ -180,6 +181,7 @@ export function LoginPage() {
         <CircleQuestionMark className="mt-0.5 size-4.5 shrink-0 text-primary" aria-hidden="true" />
         <span>{t('auth.forgotPassword')}</span>
       </p>
+      <InstallLink />
 
       {env.useMocks && (
         <p className="mt-3 rounded-lg bg-warning-soft px-3 py-2 text-xs">{t('auth.mockHint')}</p>

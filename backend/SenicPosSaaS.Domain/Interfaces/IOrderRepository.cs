@@ -20,6 +20,11 @@ public interface IOrderRepository : IRepository<Order>
     /// </summary>
     Task<OrderPagedList> SearchPageAsync(Guid tenantId, DateTime? fromUtc, DateTime? toUtc, OrderStatus? status, SortSpec? sort, int skip, int take, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The bills one user sold in [fromUtc, toUtc), newest first. Without their lines and customer.
+    /// </summary>
+    Task<IReadOnlyList<Order>> SoldByAsync(Guid tenantId, Guid userId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
+
     Task<Order?> GetByClientOrderIdAsync(Guid tenantId, Guid clientOrderId, CancellationToken cancellationToken = default);
     Task<Order?> GetOrderWithItemsAsync(Guid id, CancellationToken cancellationToken = default);
 }

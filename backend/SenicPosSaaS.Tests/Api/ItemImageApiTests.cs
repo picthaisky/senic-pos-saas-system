@@ -72,6 +72,86 @@ public class ItemImageApiTests : IClassFixture<ApiFactory>
         (await owner.DeleteAsync($"/api/inventory/{item.Id}/image")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    private static MultipartFormDataContent WithSmall(MultipartFormDataContent content, byte[] small)
+    {
+        content.Add(new ByteArrayContent(small), "small", "small.jpg");
+        return content;
+    }
+
+    private int FilesKept() => Directory.Exists(_factory.UploadsPath) ? Directory.GetFiles(_factory.UploadsPath, "*", SearchOption.AllDirectories).Length : 0;
+
+    [Fact]
+    public async Task TheSmallPicture_IsServedForLists_AndGoesWithThePicture()
+    {
+        var owner = await _factory.SignInAsync("owner@a.test");
+        var anyone = await _factory.AnonymousAsync();
+        var item = await _factory.AddItemAsync(ApiFactory.TenantA, "With a small one", 10, 1);
+        var before = FilesKept();
+
+        var picture = (await ItemOfAsync(await owner.PostAsync($"/api/inventory/{item.Id}/image", WithSmall(Upload(Png), Jpeg)))).ImageUrl!;
+
+        var small = await anyone.GetAsync($"{picture}?size=small");
+        small.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await small.Content.ReadAsByteArrayAsync()).Should().Equal(Jpeg);
+        small.Content.Headers.ContentType!.MediaType.Should().Be("image/jpeg", "it need not be of the same type as the picture");
+        small.Headers.CacheControl!.ToString().Should().Contain("immutable");
+        small.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
+        // The address of the picture itself still gives the whole picture, and so does an unknown size.
+        (await (await anyone.GetAsync(picture)).Content.ReadAsByteArrayAsync()).Should().Equal(Png);
+        (await (await anyone.GetAsync($"{picture}?size=huge")).Content.ReadAsByteArrayAsync()).Should().Equal(Png);
+        // How it is kept is not an address.
+        (await anyone.GetAsync($"{picture}.small")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Replaced, removed or deleted, both files go.
+        var second = (await ItemOfAsync(await owner.PostAsync($"/api/inventory/{item.Id}/image", WithSmall(Upload(WebP), Jpeg)))).ImageUrl!;
+        (await anyone.GetAsync($"{picture}?size=small")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        FilesKept().Should().Be(before + 2);
+        await ItemOfAsync(await owner.DeleteAsync($"/api/inventory/{item.Id}/image"));
+        (await anyone.GetAsync($"{second}?size=small")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        FilesKept().Should().Be(before);
+        await ItemOfAsync(await owner.PostAsync($"/api/inventory/{item.Id}/image", WithSmall(Upload(Png), Jpeg)));
+        (await owner.DeleteAsync($"/api/inventory/{item.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        FilesKept().Should().Be(before);
+    }
+
+    [Fact]
+    public async Task APictureWithoutASmallOne_AnswersWithItself()
+    {
+        // Every picture from before small ones, and any client that sends only the picture.
+        var owner = await _factory.SignInAsync("owner@a.test");
+        var item = await _factory.AddItemAsync(ApiFactory.TenantA, "Older picture", 10, 1);
+        var picture = (await ItemOfAsync(await owner.PostAsync($"/api/inventory/{item.Id}/image", Upload(Png)))).ImageUrl!;
+
+        var served = await owner.GetAsync($"{picture}?size=small");
+
+        served.StatusCode.Should().Be(HttpStatusCode.OK);
+        served.Content.Headers.ContentType!.MediaType.Should().Be("image/png");
+        (await served.Content.ReadAsByteArrayAsync()).Should().Equal(Png);
+    }
+
+    [Fact]
+    public async Task ASmallPictureThatIsNone_OrTooLarge_IsRefused_AndNothingIsKept()
+    {
+        var owner = await _factory.SignInAsync("owner@a.test");
+        var item = await _factory.AddItemAsync(ApiFactory.TenantA, "Bad small one", 10, 1);
+        var before = FilesKept();
+
+        async Task<JsonElement> RefusedAsync(byte[] small)
+        {
+            var response = await owner.PostAsync($"/api/inventory/{item.Id}/image", WithSmall(Upload(Png), small));
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        (await RefusedAsync(Encoding.UTF8.GetBytes("<html><script>alert(1)</script></html>"))).GetProperty("code").GetString().Should().Be(ErrorCodes.ImageType);
+        var tooLarge = await RefusedAsync([.. Jpeg, .. new byte[256 * 1024]]);
+        tooLarge.GetProperty("code").GetString().Should().Be(ErrorCodes.ImageTooLarge);
+        tooLarge.GetProperty("params").GetProperty("megabytes").GetDecimal().Should().Be(0.25m);
+
+        (await ItemOfAsync(await owner.GetAsync($"/api/inventory/{item.Id}"))).ImageUrl.Should().BeNull();
+        FilesKept().Should().Be(before);
+    }
+
     [Fact]
     public async Task DeletingAnItem_TakesItsPictureAlong_ButASoldItemStays()
     {

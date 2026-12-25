@@ -48,6 +48,11 @@ public static class OrderPricing
         }
     }
 
+    /// <summary>The most discount a bill may have under a limit in percent of the goods at full price.</summary>
+    /// <param name="goodsAtFullPrice">Unit price times quantity over the lines, before any discount.</param>
+    public static decimal MaxDiscount(decimal goodsAtFullPrice, decimal limitPercent) =>
+        Round(goodsAtFullPrice * limitPercent / 100);
+
     /// <summary>
     /// Points for a sale: one for every full <paramref name="bahtPerPoint"/> of
     /// <paramref name="amount"/>, never a fraction. None when the scheme is off (0 or less).

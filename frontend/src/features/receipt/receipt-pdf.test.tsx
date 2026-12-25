@@ -3,12 +3,12 @@ import { AxiosError, type AxiosResponse } from 'axios'
 import { Toaster } from '@/components/ui'
 import i18n from '@/i18n'
 import { api } from '@/lib/api'
-import { saveFile } from '@/lib/export-csv'
+import { saveFile } from '@/lib/save-file'
 import { useNetworkStore } from '@/stores/network'
 import { ReceiptPdfButton } from './print'
 
-vi.mock('@/lib/export-csv', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/export-csv')>()),
+vi.mock('@/lib/save-file', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/save-file')>()),
   saveFile: vi.fn(),
 }))
 

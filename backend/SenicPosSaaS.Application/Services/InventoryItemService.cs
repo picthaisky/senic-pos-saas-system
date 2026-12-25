@@ -4,6 +4,7 @@ using SenicPosSaaS.Application.DTOs.InventoryItem;
 using SenicPosSaaS.Domain.Common;
 using SenicPosSaaS.Application.Interfaces;
 using SenicPosSaaS.Domain.Entities;
+using SenicPosSaaS.Domain.Enums;
 using SenicPosSaaS.Domain.Interfaces;
 
 namespace SenicPosSaaS.Application.Services;
@@ -14,13 +15,21 @@ public class InventoryItemService : IInventoryItemService
 
     private readonly IFileStorage? _storage;
     private readonly IEntitlementService _entitlements;
+    private readonly ICurrentUser _currentUser;
 
-    public InventoryItemService(IInventoryItemRepository repository, IEntitlementService entitlements, IFileStorage? storage = null)
+    public InventoryItemService(IInventoryItemRepository repository, IEntitlementService entitlements, ICurrentUser currentUser, IFileStorage? storage = null)
     {
         _repository = repository;
         _entitlements = entitlements;
+        _currentUser = currentUser;
         _storage = storage;
     }
+
+    /// <summary>
+    /// The roles that see costs are named, so a new role sees none until somebody decides that it
+    /// should. A Viewer is on the list because the reports show it costs and profit already.
+    /// </summary>
+    private bool MaySeeCost => _currentUser.Role is UserRole.Admin or UserRole.Owner or UserRole.Viewer;
 
     public async Task<InventoryItemDto> CreateInventoryItemAsync(CreateInventoryItemDto dto, CancellationToken cancellationToken = default)
     {
@@ -78,16 +87,16 @@ public class InventoryItemService : IInventoryItemService
         return items.Select(MapToDto);
     }
 
-    public async Task<IEnumerable<InventoryItemDto>> SearchInventoryItemsAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<InventoryItemDto>> SearchInventoryItemsAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, bool negativeStockOnly, CancellationToken cancellationToken = default)
     {
-        var items = await _repository.SearchAsync(tenantId, search, category, isActive, lowStockOnly, cancellationToken);
+        var items = await _repository.SearchAsync(tenantId, search, category, isActive, lowStockOnly, negativeStockOnly, cancellationToken);
         return items.Select(MapToDto);
     }
 
-    public async Task<PageDto<InventoryItemDto>> SearchInventoryItemsPageAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, SortSpec? sort, int page, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<PageDto<InventoryItemDto>> SearchInventoryItemsPageAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, bool negativeStockOnly, SortSpec? sort, int page, int pageSize, CancellationToken cancellationToken = default)
     {
         var request = PageRequest.Normalize(page, pageSize);
-        var result = await _repository.SearchPageAsync(tenantId, search, category, isActive, lowStockOnly, sort, request.Skip, request.PageSize, cancellationToken);
+        var result = await _repository.SearchPageAsync(tenantId, search, category, isActive, lowStockOnly, negativeStockOnly, sort, request.Skip, request.PageSize, cancellationToken);
         return new PageDto<InventoryItemDto>
         {
             Items = result.Items.Select(MapToDto).ToList(),
@@ -108,6 +117,11 @@ public class InventoryItemService : IInventoryItemService
 
     public async Task<InventoryItemDto?> UpdateInventoryItemAsync(Guid id, UpdateInventoryItemDto dto, CancellationToken cancellationToken = default)
     {
+        // What is entered is a count of the shelf, and there cannot be less than nothing on it. Only
+        // a bill made offline takes the stock below 0 (OrderService).
+        if (dto.Quantity < 0)
+            throw new InvalidRequestException(ErrorCodes.QuantityNegative, "The quantity cannot be negative.");
+
         var item = await _repository.GetByIdAsync(id, cancellationToken);
         if (item == null) return null;
 
@@ -144,7 +158,7 @@ public class InventoryItemService : IInventoryItemService
         // The row first, the file second: a failure here leaves a file nobody shows, never an
         // item whose picture is missing.
         if (_storage != null && ItemImages.KeyOf(item.TenantId, item.ImageUrl) is { } key)
-            await _storage.DeleteAsync(key, cancellationToken);
+            await ItemImages.DeleteAsync(_storage, key, cancellationToken);
 
         return true;
     }
@@ -168,7 +182,7 @@ public class InventoryItemService : IInventoryItemService
         };
     }
 
-    private static InventoryItemDto MapToDto(InventoryItem item)
+    private InventoryItemDto MapToDto(InventoryItem item)
     {
         return new InventoryItemDto
         {
@@ -178,7 +192,7 @@ public class InventoryItemService : IInventoryItemService
             Description = item.Description,
             Barcode = item.Barcode,
             Price = item.Price,
-            Cost = item.Cost,
+            Cost = MaySeeCost ? item.Cost : null,
             Quantity = item.Quantity,
             MinimumStock = item.MinimumStock,
             Category = item.Category,

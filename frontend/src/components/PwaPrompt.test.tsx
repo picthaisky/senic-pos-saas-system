@@ -8,7 +8,6 @@ import { mockSubscription } from '@/mocks/mock-data'
 import { queryClient } from '@/lib/query-client'
 import { useAuthStore } from '@/stores/auth'
 import { signIn } from '@/test/render-app'
-import { useInstallPrompt } from './pwa-install'
 
 const worker = vi.hoisted(() => ({ update: vi.fn(), dismiss: vi.fn() }))
 vi.mock('virtual:pwa-register/react', () => ({
@@ -33,7 +32,6 @@ afterEach(() => {
   queryClient.clear()
   useCartStore.getState().reset()
   resetTill()
-  useInstallPrompt.setState({ event: null })
   useAuthStore.getState().clearSession()
   vi.clearAllMocks()
 })
@@ -68,23 +66,6 @@ describe('a new version of the app', () => {
 describe('the menu of the user', () => {
   const openMenu = async () =>
     fireEvent.click(await screen.findByRole('button', { name: t('topbar.userMenu') }))
-
-  it('offers to install the app when the browser said so before the menu was opened', async () => {
-    const prompt = vi.fn(async () => {})
-    const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
-      prompt,
-      userChoice: Promise.resolve({ outcome: 'accepted' }),
-    })
-    window.dispatchEvent(event)
-    expect(event.defaultPrevented).toBe(true)
-
-    signIn('Cashier')
-    openApp('/pos')
-    await openMenu()
-    fireEvent.click(screen.getByRole('button', { name: t('pwa.install') }))
-    expect(prompt).toHaveBeenCalledOnce()
-    await waitFor(() => expect(useInstallPrompt.getState().event).toBeNull())
-  })
 
   describe('notifications that the plan leaves out', () => {
     const plan = mockSubscription.current!

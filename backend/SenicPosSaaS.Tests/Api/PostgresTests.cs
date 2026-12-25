@@ -91,6 +91,72 @@ public class ConcurrencyPostgresTests : IClassFixture<PostgresApiFactory>
         (await _factory.StockOfAsync(item.Id)).Should().Be(8);
     }
 
+    private static object OfflineSale(Guid itemId, int quantity, Guid clientOrderId) => new
+    {
+        paymentMethod = "Cash",
+        clientOrderId,
+        offline = new { soldAt = DateTime.UtcNow.AddHours(-1) },
+        items = new[] { new { inventoryItemId = itemId, quantity, unitPrice = 10 } }
+    };
+
+    [Fact]
+    public async Task TheSameOfflineBillSentFromTwoDevicesAtOnce_IsRecordedOnce()
+    {
+        var item = await _factory.AddItemAsync(ApiFactory.TenantA, "Backup on two tablets", 10, 1);
+        var cashier = await _factory.SignInAsync("cashier@a.test");
+        var bill = OfflineSale(item.Id, 3, Guid.NewGuid());
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => cashier.PostAsJsonAsync("/api/orders", bill)));
+
+        responses.Should().OnlyContain(r => r.IsSuccessStatusCode);
+        var ids = await Task.WhenAll(responses.Select(async r => (await r.Content.ReadFromJsonAsync<Application.DTOs.Order.OrderDto>(ApiFactory.Json))!.Id));
+        ids.Distinct().Should().ContainSingle();
+        (await _factory.StockOfAsync(item.Id)).Should().Be(-2);
+    }
+
+    [Fact]
+    public async Task ManyOfflineBillsOfOneItemAtOnce_AreAllRecorded_AndAllDeducted()
+    {
+        var item = await _factory.AddItemAsync(ApiFactory.TenantA, "Every till comes back online", 10, 2);
+        var cashier = await _factory.SignInAsync("cashier@a.test");
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => cashier.PostAsJsonAsync("/api/orders", OfflineSale(item.Id, 1, Guid.NewGuid()))));
+
+        responses.Should().OnlyContain(r => r.IsSuccessStatusCode);
+        (await _factory.StockOfAsync(item.Id)).Should().Be(-4);
+    }
+
+    [Fact]
+    public async Task ABillThrownAwayAndSentAtOnce_IsOneOrTheOther_NeverBoth()
+    {
+        var item = await _factory.AddItemAsync(ApiFactory.TenantA, "Sent or thrown away", 10, 1000);
+        var owner = await _factory.SignInAsync("owner@a.test");
+        var cashier = await _factory.SignInAsync("cashier@a.test");
+        var sold = 0;
+
+        for (var round = 0; round < 12; round++)
+        {
+            var id = Guid.NewGuid();
+            var discard = new { clientOrderId = id, paymentMethod = "Cash", total = 10, reason = "race", items = new[] { new { name = "Item", quantity = 1, unitPrice = 10 } } };
+            // Either may come first; two managers press the button.
+            var sending = cashier.PostAsJsonAsync("/api/orders", OfflineSale(item.Id, 1, id));
+            var discarding = new[] { owner.PostAsJsonAsync("/api/orders/discarded", discard), owner.PostAsJsonAsync("/api/orders/discarded", discard) };
+            await Task.WhenAll(discarding.Append(sending));
+
+            var isSold = (await sending).IsSuccessStatusCode;
+            if (isSold) sold++;
+            else (await sending).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            foreach (var response in discarding)
+                (await response).StatusCode.Should().Be(isSold ? HttpStatusCode.Conflict : HttpStatusCode.OK);
+            await _factory.WithDbAsync(async db =>
+            {
+                (await db.Orders.CountAsync(o => o.ClientOrderId == id)).Should().Be(isSold ? 1 : 0);
+                (await db.AuditLogs.CountAsync(a => a.EntityId == id)).Should().Be(isSold ? 0 : 1);
+            });
+        }
+        (await _factory.StockOfAsync(item.Id)).Should().Be(1000 - sold);
+    }
+
     [Fact]
     public async Task SimultaneousRedemptions_NeverSpendMorePointsThanTheCustomerHas()
     {

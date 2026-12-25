@@ -285,6 +285,10 @@ namespace SenicPosSaaS.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<Guid?>("ClientOrderId")
                         .HasColumnType("uuid");
 
@@ -300,9 +304,15 @@ namespace SenicPosSaaS.Infrastructure.Data.Migrations
                     b.Property<Guid?>("CustomerId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("DeviceSoldAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal>("DiscountAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("MissingCustomerId")
+                        .HasColumnType("uuid");
 
                     b.Property<decimal>("NetAmount")
                         .HasPrecision(18, 2)
@@ -316,6 +326,10 @@ namespace SenicPosSaaS.Infrastructure.Data.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<decimal?>("OverDiscountLimitPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<int>("PaymentMethod")
                         .HasColumnType("integer");
 
@@ -328,6 +342,13 @@ namespace SenicPosSaaS.Infrastructure.Data.Migrations
 
                     b.Property<int>("PointsRedeemed")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SentByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("SoldByName")
                         .HasMaxLength(200)
@@ -345,6 +366,10 @@ namespace SenicPosSaaS.Infrastructure.Data.Migrations
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
+
+                    b.Property<decimal?>("TillNetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(18, 2)
@@ -398,6 +423,10 @@ namespace SenicPosSaaS.Infrastructure.Data.Migrations
 
                     b.Property<Guid>("InventoryItemId")
                         .HasColumnType("uuid");
+
+                    b.Property<decimal?>("ListPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid");
@@ -666,6 +695,15 @@ namespace SenicPosSaaS.Infrastructure.Data.Migrations
                     b.Property<string>("Branch")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("CashierMaxDiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(100m);
+
+                    b.Property<bool>("CashierSeesOwnSales")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");

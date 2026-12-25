@@ -52,7 +52,7 @@ import {
 } from '../api'
 import { ImportItemsModal } from '../components/ImportItemsModal'
 import { ItemFormModal } from '../components/ItemFormModal'
-import { type InventoryItem, isLowStock } from '../types'
+import { type InventoryItem, isLowStock, smallPicture } from '../types'
 
 /** Named after the API's sort fields. */
 const SORT_FIELDS = ['name', 'price', 'quantity']
@@ -71,6 +71,7 @@ export function InventoryPage() {
   )
   const category = params.get('category') ?? ''
   const lowStockOnly = params.get('lowStock') === '1'
+  const negativeOnly = params.get('negativeStock') === '1'
   const active = { true: true, false: false }[params.get('isActive') ?? '']
   const sort = sortOf(address, SORT_FIELDS)
   const { page, pageSize, onPageChange, onPageSizeChange } = pagingOf(address)
@@ -85,8 +86,11 @@ export function InventoryPage() {
     category: category || undefined,
     isActive: active,
     lowStock: lowStockOnly || undefined,
+    negativeStock: negativeOnly || undefined,
   }
-  const filterCount = [category !== '', lowStockOnly, active !== undefined].filter(Boolean).length
+  const filterCount = [category !== '', lowStockOnly, negativeOnly, active !== undefined].filter(
+    Boolean,
+  ).length
   const filtered = filterCount > 0 || !!filter.search
   // Searching, sorting and paging are done by the server: only one page is ever loaded.
   const [shown, setShown] = useState<{ total?: number }>({})
@@ -110,7 +114,14 @@ export function InventoryPage() {
 
   function clearFilters() {
     setSearch('')
-    change({ search: null, category: null, lowStock: null, isActive: null, page: null })
+    change({
+      search: null,
+      category: null,
+      lowStock: null,
+      negativeStock: null,
+      isActive: null,
+      page: null,
+    })
   }
 
   /** Exports every row matching the current filters and sort, not just the visible page. */
@@ -194,7 +205,9 @@ export function InventoryPage() {
       align: 'right',
       sortable: true,
       cell: (item) =>
-        isLowStock(item) ? (
+        item.quantity < 0 ? (
+          <StockBadge item={item} />
+        ) : isLowStock(item) ? (
           <span className="inline-flex items-center gap-1 font-semibold text-danger">
             <TriangleAlert className="size-4" aria-label={t('inventory.lowStock')} />
             {formatNumber(item.quantity)}
@@ -317,6 +330,12 @@ export function InventoryPage() {
       {t('inventory.lowStock')}
     </Chip>
   )
+  // Offered only where a link has set it (the dashboard's): few shops ever need it.
+  const negativeChip = negativeOnly && (
+    <Chip compact={!phone} pressed onClick={() => change({ negativeStock: null, page: null })}>
+      {t('inventory.negativeStock')}
+    </Chip>
+  )
 
   const addButton = (
     <Button onClick={() => setEditing('new')}>
@@ -397,7 +416,10 @@ export function InventoryPage() {
             <PhoneFilters count={filterCount} onClear={clearFilters}>
               {categorySelect}
               {statusSelect}
-              <div>{lowStockChip}</div>
+              <div className="flex flex-wrap gap-2">
+                {lowStockChip}
+                {negativeChip}
+              </div>
               <SortSelect
                 address={address}
                 fields={[
@@ -412,6 +434,7 @@ export function InventoryPage() {
               <div className="w-44">{categorySelect}</div>
               <div className="w-36">{statusSelect}</div>
               {lowStockChip}
+              {negativeChip}
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -511,7 +534,7 @@ export function InventoryPage() {
 function Thumbnail({ item }: { item: InventoryItem }) {
   return item.imageUrl ? (
     <img
-      src={item.imageUrl}
+      src={smallPicture(item.imageUrl)}
       alt=""
       loading="lazy"
       className="size-10 shrink-0 rounded-tile border border-border object-cover"
@@ -529,7 +552,14 @@ function Thumbnail({ item }: { item: InventoryItem }) {
 /** The stock in words, for a card that has no header above the number. */
 function StockBadge({ item }: { item: InventoryItem }) {
   const { t } = useTranslation()
-  const number = formatNumber(item.quantity)
+  const number = formatNumber(Math.abs(item.quantity))
+  if (item.quantity < 0) {
+    return (
+      <Badge tone="danger" icon={TriangleAlert}>
+        {t('inventory.negativeLeft', { number })}
+      </Badge>
+    )
+  }
   if (item.quantity <= 0) return <Badge tone="danger">{t('inventory.outOfStock')}</Badge>
   if (isLowStock(item)) {
     return (

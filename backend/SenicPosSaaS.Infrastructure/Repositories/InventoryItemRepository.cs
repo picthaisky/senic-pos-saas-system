@@ -20,14 +20,14 @@ public class InventoryItemRepository : Repository<InventoryItem>, IInventoryItem
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<IEnumerable<InventoryItem>> SearchAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<InventoryItem>> SearchAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, bool negativeStockOnly, CancellationToken cancellationToken = default)
     {
-        return await Filter(tenantId, search, category, isActive, lowStockOnly).OrderBy(i => i.Name).ToListAsync(cancellationToken);
+        return await Filter(tenantId, search, category, isActive, lowStockOnly, negativeStockOnly).OrderBy(i => i.Name).ToListAsync(cancellationToken);
     }
 
-    public async Task<PagedList<InventoryItem>> SearchPageAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, SortSpec? sort, int skip, int take, CancellationToken cancellationToken = default)
+    public async Task<PagedList<InventoryItem>> SearchPageAsync(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, bool negativeStockOnly, SortSpec? sort, int skip, int take, CancellationToken cancellationToken = default)
     {
-        var query = Filter(tenantId, search, category, isActive, lowStockOnly);
+        var query = Filter(tenantId, search, category, isActive, lowStockOnly, negativeStockOnly);
         var total = await query.CountAsync(cancellationToken);
 
         var by = sort ?? new SortSpec("name", false);
@@ -58,7 +58,7 @@ public class InventoryItemRepository : Repository<InventoryItem>, IInventoryItem
             .ToListAsync(cancellationToken);
     }
 
-    private IQueryable<InventoryItem> Filter(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly)
+    private IQueryable<InventoryItem> Filter(Guid tenantId, string? search, string? category, bool? isActive, bool lowStockOnly, bool negativeStockOnly)
     {
         var query = _dbSet.Where(i => i.TenantId == tenantId);
 
@@ -80,6 +80,9 @@ public class InventoryItemRepository : Repository<InventoryItem>, IInventoryItem
 
         if (lowStockOnly)
             query = query.Where(i => i.Quantity <= i.MinimumStock);
+
+        if (negativeStockOnly)
+            query = query.Where(i => i.Quantity < 0);
 
         return query;
     }
