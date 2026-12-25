@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useMaySell } from '@/components/layout/shell'
 import { Button, Modal } from '@/components/ui'
 import { offlineDb } from '@/features/pos/offline/db'
 import { useOrderQueue } from '@/features/pos/offline/queue'
@@ -150,16 +151,23 @@ function SendFirst({ count, onClose }: { count: number; onClose: () => void }) {
   const { t } = useTranslation()
   const online = useNetworkStore((state) => state.online)
   const signedIn = useAuthStore((state) => state.status === 'authenticated')
+  // The list of waiting sales opens from the shell of somebody who sells. A Viewer has no such list
+  // and cannot send a sale: a button would close the dialog and show nothing.
+  const maySell = useMaySell()
   return (
     <div className="flex flex-col items-start gap-4">
       <div>
         <h3 className="mb-1 font-semibold">{t('install.waiting.title')}</h3>
         <p>
-          {signedIn ? t('install.waiting.body', { count }) : t('install.waiting.signIn', { count })}
+          {!signedIn
+            ? t('install.waiting.signIn', { count })
+            : maySell
+              ? t('install.waiting.body', { count })
+              : t('install.waiting.notSeller', { count })}
         </p>
       </div>
-      {signedIn && !online && <p className="text-sm text-muted">{t('offline.willSyncLater')}</p>}
-      {signedIn && (
+      {maySell && !online && <p className="text-sm text-muted">{t('offline.willSyncLater')}</p>}
+      {maySell && (
         <Button
           onClick={() => {
             onClose()

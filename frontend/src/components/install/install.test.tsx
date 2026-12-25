@@ -358,7 +358,34 @@ describe('sales that wait to be sent', () => {
     await loadQueue()
     await offlineDb.deleteOrder('w1')
     await loadQueue()
-    expect(setAppBadge.mock.calls).toEqual([[1], [0]])
+    expect(setAppBadge.mock.calls).toEqual([[1], [1], [0]])
+  })
+
+  it('on the icon count for the device: the sales of another shop still wait when this one has none', async () => {
+    const setAppBadge = vi.fn(async () => {})
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { setAppBadge }))
+    await offlineDb.putOrder(waitingSale('theirs-1', 't2'))
+    await offlineDb.putOrder(waitingSale('theirs-2', 't2'))
+    signIn('Cashier')
+    await loadQueue()
+    expect(useOrderQueue.getState().orders).toHaveLength(0)
+    await offlineDb.putOrder(waitingSale('ours'))
+    await loadQueue()
+    expect(setAppBadge.mock.calls).toEqual([[2], [3]])
+  })
+
+  it('cannot be sent by somebody who may not sell: the dialog says who must, and offers no button that would open nothing', async () => {
+    await twoWaiting()
+    onDevice(SAFARI)
+    openApp('/orders', 'Viewer')
+    await waitFor(() => expect(useOrderQueue.getState().orders).toHaveLength(2))
+    await installFromMenu()
+    const box = await dialog()
+    expect(within(box).getByText(t('install.waiting.notSeller', { count: 2 }))).toBeInTheDocument()
+    expect(
+      within(box).queryByRole('button', { name: t('install.waiting.show') }),
+    ).not.toBeInTheDocument()
+    expect(useOrderQueue.getState().listOpen).toBe(false)
   })
 })
 

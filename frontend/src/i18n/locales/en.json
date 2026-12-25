@@ -855,6 +855,8 @@
       "body_other": "{{count}} sales are waiting to be sent from this browser. The installed app cannot see them.",
       "signIn_one": "{{count}} sale is waiting to be sent from this browser. Sign in to send it first, then install.",
       "signIn_other": "{{count}} sales are waiting to be sent from this browser. Sign in to send them first, then install.",
+      "notSeller_one": "{{count}} sale is waiting to be sent from this browser. Someone who may sell has to sign in on this device and send it first, then install.",
+      "notSeller_other": "{{count}} sales are waiting to be sent from this browser. Someone who may sell has to sign in on this device and send them first, then install.",
       "show": "Show the waiting sales"
     }
   },

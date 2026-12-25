@@ -34,14 +34,6 @@ export const useOrderQueue = create<QueueState>(() => ({
   listOpen: false,
 }))
 
-// The number on the icon of the installed app, where the system shows one: sales that wait are
-// noticed when nobody has the app open.
-useOrderQueue.subscribe(({ orders }, before) => {
-  if (orders.length !== before.orders.length) {
-    void navigator.setAppBadge?.(orders.length).catch(() => {})
-  }
-})
-
 const tenantId = () => useAuthStore.getState().user?.tenantId
 
 /** Sales the till of this tab is sending right now. In the queue, but not "waiting" yet. */
@@ -52,7 +44,14 @@ export async function loadQueue(): Promise<void> {
   const tenant = tenantId()
   const orders = tenant ? await offlineDb.listOrders(tenant) : []
   loadDifferences(tenant)
-  useOrderQueue.setState({ orders: orders.filter((o) => !atTheTill.has(o.clientOrderId)) })
+  const waiting = orders.filter((o) => !atTheTill.has(o.clientOrderId))
+  useOrderQueue.setState({ orders: waiting })
+  // The number on the icon of the installed app, where the system shows one: sales that wait are
+  // noticed when nobody has the app open. The icon belongs to the device, so it counts the sales of
+  // every shop that used it (less what this till is sending right now): the sales of a shop that
+  // signed out still wait here when another shop signs in.
+  const onTheDevice = (await offlineDb.countOrders()) - (orders.length - waiting.length)
+  void navigator.setAppBadge?.(onTheDevice).catch(() => {})
 }
 
 // ---------- Answers nobody was waiting for ----------
