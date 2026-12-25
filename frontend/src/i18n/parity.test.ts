@@ -1,5 +1,6 @@
 import en from './locales/en.json'
 import th from './locales/th.json'
+import install from './locales/th-install.json'
 import office from './locales/th-office.json'
 
 // A text missing in English shows in Thai without any error (fallbackLng in ./index.ts), and one
@@ -19,7 +20,7 @@ function texts(tree: object, prefix = ''): Map<string, string[]> {
 const placeholders = (text: string) =>
   [...new Set([...text.matchAll(/{{\s*([\w.]+)[^}]*}}/g)].map((match) => match[1]))].sort()
 
-const thai = texts({ ...th, ...office })
+const thai = texts({ ...th, ...office, ...install })
 const english = texts(en)
 
 describe('the Thai and English texts', () => {
@@ -28,8 +29,9 @@ describe('the Thai and English texts', () => {
     expect([...english.keys()].filter((key) => !thai.has(key))).toEqual([])
   })
 
-  it('are each in one of the two Thai files', () => {
-    expect(Object.keys(office).filter((group) => group in th)).toEqual([])
+  it('are each in one of the three Thai files', () => {
+    const groups = [th, office, install].flatMap((file) => Object.keys(file))
+    expect(groups.filter((group, index) => groups.indexOf(group) !== index)).toEqual([])
   })
 
   it('are never empty', () => {

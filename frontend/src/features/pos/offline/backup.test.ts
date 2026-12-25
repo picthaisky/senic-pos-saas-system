@@ -1,6 +1,6 @@
 import { inventoryApi } from '@/features/inventory/api'
 import { ordersApi } from '@/features/orders/api'
-import * as files from '@/lib/export-csv'
+import * as files from '@/lib/save-file'
 import { toIsoDate } from '@/lib/format'
 import { useAuthStore } from '@/stores/auth'
 import { signIn } from '@/test/render-app'

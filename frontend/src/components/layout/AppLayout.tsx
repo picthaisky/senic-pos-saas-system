@@ -33,6 +33,7 @@ export function AppLayout() {
   const { tabs, withMenu } = phoneTabs(pages)
   const [menu, setMenu] = useState<'closed' | 'open' | 'justClosed'>('closed')
   const menuOpen = phone && withMenu && menu === 'open'
+  const withRail = !phone && pages.length > 1
   const pageHasActions = usePageHasActions()
   const printing = usePrintJob((state) => state.order !== null)
 
@@ -60,10 +61,15 @@ export function AppLayout() {
         </Suspense>
       )}
 
-      {!phone && pages.length > 1 && <Rail pages={pages} />}
+      {withRail && <Rail pages={pages} />}
       {menuOpen && <MenuDrawer pages={pages} onClose={() => setMenu('justClosed')} />}
 
-      <div className="flex min-w-0 flex-1 flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)]">
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)]',
+          !withRail && 'pl-[env(safe-area-inset-left)]',
+        )}
+      >
         {!pageHasActions && <Topbar />}
         <Banners />
         <main

@@ -38,7 +38,7 @@ const pages: Record<string, () => Promise<{ Component: ComponentType }>> = {
   '/users': () =>
     office(import('@/features/users/pages/UsersPage')).then((m) => ({ Component: m.UsersPage })),
   '/audit': () =>
-    import('@/features/audit/pages/AuditPage').then((m) => ({ Component: m.AuditPage })),
+    office(import('@/features/audit/pages/AuditPage')).then((m) => ({ Component: m.AuditPage })),
   '/settings': () =>
     office(import('@/features/shop/pages/ShopSettingsPage')).then((m) => ({
       Component: m.ShopSettingsPage,

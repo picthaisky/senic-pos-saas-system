@@ -20,8 +20,9 @@ import { RestoreQueueButton } from './RestoreQueueButton'
 /**
  * Topbar button showing how many sales are waiting to be sent. Hidden while the queue is
  * empty. Opens a list where the cashier can send them now, or retry / discard refused ones.
+ * `inShell`: the one that is on every page also opens it when another part of the app asks.
  */
-export function OfflineQueueButton() {
+export function OfflineQueueButton({ inShell = false }: { inShell?: boolean }) {
   const { t } = useTranslation()
   const orders = useOrderQueue((state) => state.orders)
   const syncing = useOrderQueue((state) => state.syncing)
@@ -31,10 +32,17 @@ export function OfflineQueueButton() {
   // storage of this browser.
   const canDiscard = useAuthStore((state) => hasAnyRole(state.user, ['Admin', 'Owner']))
   const protection = useStorageProtection((state) => state.protection)
-  const [open, setOpen] = useState(false)
+  const asked = useOrderQueue((state) => state.listOpen)
+  const [pressed, setPressed] = useState(false)
+  const open = pressed || (inShell && asked)
   const [discarding, setDiscarding] = useState<QueuedOrder | null>(null)
 
   if (orders.length === 0 && differences.length === 0 && !open) return null
+
+  function close() {
+    setPressed(false)
+    if (inShell) useOrderQueue.setState({ listOpen: false })
+  }
 
   const hasFailed = orders.some((order) => order.status === 'failed')
   const hasPending = orders.some((order) => order.status === 'pending')
@@ -45,7 +53,7 @@ export function OfflineQueueButton() {
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => setOpen(true)}
+        onClick={() => setPressed(true)}
         aria-label={t('offline.queueButton', { count: orders.length })}
         title={t('offline.queueButton', { count: orders.length })}
       >
@@ -59,7 +67,7 @@ export function OfflineQueueButton() {
 
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={close}
         title={t('offline.queueTitle')}
         footer={
           <>

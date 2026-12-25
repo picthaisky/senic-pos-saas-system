@@ -1,3 +1,5 @@
+import { saveFile } from './save-file'
+
 /** One column of an export: the header text and how to read the cell from a row. */
 export interface CsvColumn<T> {
   header: string
@@ -37,18 +39,6 @@ export function downloadCsv<T>(
   columns: readonly CsvColumn<T>[],
 ) {
   saveFile(filename, new Blob(['\uFEFF', toCsv(rows, columns)], { type: 'text/csv;charset=utf-8' }))
-}
-
-/** Hands a file to the browser to save. */
-export function saveFile(filename: string, blob: Blob) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.append(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
 }
 
 /** `inventory` → `inventory-2026-11-27.csv` (local date). */

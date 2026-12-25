@@ -51,6 +51,7 @@
 | **ใบเสร็จ** | พิมพ์ผ่านเบราว์เซอร์ และ PDF ภาษาไทย (QuestPDF) ที่ `GET /api/orders/{id}/receipt` — ระบุชัดว่า *"เอกสารนี้ไม่ใช่ใบกำกับภาษี"* | `Infrastructure/Reports/ReceiptPdf.cs` |
 | **ยกเลิกบิล** | Admin/Owner ยกเลิกได้ · หน้าจอบังคับกรอกเหตุผล (ไม่เกิน 200 ตัวอักษร) ซึ่งแสดงในบิลและ audit · คืนสต็อก คืนแต้มที่แลก และกลับรายการแต้มที่ได้ · เรียกซ้ำได้อย่างปลอดภัย · บันทึก audit | `OrderService.CancelOrderAsync` |
 | **ขายออฟไลน์** | คิวบิลใน IndexedDB · ตัดสต็อกในเครื่อง · sync ตอนเปิดแอป ตอน login และตอนเน็ตกลับมา · บันทึกด้วยเวลา ผู้ขาย และราคาตอนขาย แม้สต็อกติดลบ · บิลที่ถูกปฏิเสธถูกทำเครื่องหมายให้คนตรวจ และ Admin/Owner ทิ้งได้พร้อมเหตุผลซึ่ง server เก็บบันทึก · ส่งออก CSV / สำรอง JSON ไปเครื่องอื่นได้ | `frontend/src/features/pos/offline/` |
+| **แอปบนมือถือ (PWA)** | ติดตั้งจากเมนูผู้ใช้งานหรือหน้าเข้าสู่ระบบ พร้อมขั้นตอนของเครื่องที่ถืออยู่ (iPhone, Android, คอมพิวเตอร์ หรือเปิดจาก LINE) · ให้ส่งรายการขายที่ค้างก่อนติดตั้งบน iPhone · ตัวเลขบนไอคอนคือบิลที่รอส่ง · บันทึกไฟล์ในแอปบน iPhone ผ่านแผงแชร์ | `frontend/src/components/install/`, `frontend/src/lib/save-file.ts` |
 | **หลายเครื่องขายพร้อมกัน** | ขายพร้อมกันหลายเครื่องได้อย่างปลอดภัย (row version + `clientOrderId`) | — |
 | **สินค้าและสต็อก** | CRUD · หมวดหมู่ · สินค้าใกล้หมด · รูปสินค้า (≤ 2 MB, jpg/png/webp) พร้อมรูปเล็กสำหรับรายการ · นำเข้า CSV/xlsx พร้อม dry run ที่ไม่แตะสต็อก · ต้นทุนต่อหน่วยถูกบันทึกกับรายการขาย · API ไม่ส่งต้นทุนให้แคชเชียร์ | `InventoryController`, `ItemImportService` |
 | **ลูกค้าและแต้ม** | CRUD (ลบแบบ soft) · ค้นหาเบอร์โทรได้ไม่ว่าจะพิมพ์ขีดหรือเว้นวรรค · ได้แต้มอัตโนมัติ (`BahtPerPoint`) · แลกแต้มเป็นส่วนลด (`PointValueBaht`) · ให้/แลกแต้มด้วยมือ · ประวัติใน `LoyaltyTransaction` | `CustomerService` |
@@ -253,10 +254,10 @@ npm run dev
 | ชุด | คำสั่ง | ขนาดโดยประมาณ |
 | --- | --- | --- |
 | Backend | `cd backend && dotnet test` | ~911 tests (InMemory API + PostgreSQL ผ่าน Testcontainers หรือ `SENIC_TEST_POSTGRES`) |
-| Frontend unit | `cd frontend && npm test` | ~517 tests ใน 55 ไฟล์ |
-| E2E กับ stack จริง | `cd frontend && npm run e2e` | 20 Playwright tests |
-| E2E กับ API จำลอง | `cd frontend && npm run e2e:mock` | 28 Playwright tests |
-| คุณภาพโค้ด | `npm run lint` (oxlint) · `npm run format:check` · `npm run check:bundle` | — |
+| Frontend unit | `cd frontend && npm test` | ~558 tests ใน 57 ไฟล์ |
+| E2E กับ stack จริง | `cd frontend && npm run e2e` | 21 Playwright tests |
+| E2E กับ API จำลอง | `cd frontend && npm run e2e:mock` | 32 Playwright tests |
+| คุณภาพโค้ด | `npm run lint` (oxlint) · `npm run format:check` · `npm run check:bundle` · `npm run check:pwa` | — |
 | ไฟล์ deploy | `node --test deploy/*.test.mjs` | — |
 | Contract | `node deploy/contract-check.mjs` | ตรวจคำตอบจริงกับ contract ของแพลตฟอร์ม |
 
@@ -315,6 +316,7 @@ Jenkins ไม่รัน contract check และ e2e ของทั้ง st
 | [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | Endpoints, สิทธิ์, รูปแบบ request/response, ประเด็นเปิด |
 | [docs/project/](docs/project/README.md) | งานวิจัย แผนแม่บท พิมพ์เขียว roadmap และแผนปรับปรุง |
 | [frontend/README.md](frontend/README.md) | Setup, โหมดจำลอง, พฤติกรรมออฟไลน์, ข้อตกลงของโค้ด |
+| [docs/mobile-guide.th.md](docs/mobile-guide.th.md) | คู่มือสำหรับร้าน: ติดตั้งและใช้ Senic POS บนมือถือและแท็บเล็ต |
 | [backend/README.md](backend/README.md) | Setup, การ login, การตั้งค่า |
 | [deploy/README.md](deploy/README.md) | Production stack, GitHub Actions, Jenkins, backup และการย้อนกลับ |
 | [docs/jenkins-guide.th.md](docs/jenkins-guide.th.md) | คู่มือ Jenkins: ตั้ง job, Harbor และ Portainer, เปิด deploy, ขึ้น release, ย้อนกลับ, แก้ปัญหา |

@@ -35,7 +35,7 @@ describe('change history page', () => {
     expect(password).not.toHaveTextContent('***')
 
     // The account that made this change no longer exists.
-    expect(rowOf('ลูกค้า เก่า').getByText(t('audit.unknownUser'))).toBeInTheDocument()
+    expect(rowOf('ลูกค้า เก่า').getByText(t('common.unknownUser'))).toBeInTheDocument()
   })
 
   it('shows a change of the plan by the service provider in plain words', async () => {
@@ -45,7 +45,7 @@ describe('change history page', () => {
     const plan = rowOf('Pro')
     // Not a deleted user: the provider did it.
     expect(plan.getByText(t('audit.byPlatform'))).toBeInTheDocument()
-    expect(plan.queryByText(t('audit.unknownUser'))).not.toBeInTheDocument()
+    expect(plan.queryByText(t('common.unknownUser'))).not.toBeInTheDocument()
     expect(plan.getByText(t('audit.types.TenantEntitlement'))).toBeInTheDocument()
 
     // The plan's status, not a bill's, and in words.

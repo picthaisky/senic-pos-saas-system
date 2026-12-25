@@ -1,0 +1,239 @@
+{
+  "labels": {
+    "th": {
+      "share": "“แชร์”",
+      "addHome": "“เพิ่มไปยังหน้าจอโฮม”",
+      "addHomeOther": "“เพิ่มลงในหน้าจอหลัก” / “เพิ่มไปยังหน้าจอโฮม”",
+      "asWebApp": "“เปิดเป็นแอปหน้าเว็บ”",
+      "add": "“เพิ่ม”",
+      "viewMore": "“ดูเพิ่มเติม”",
+      "editActions": "“แก้ไขการทำงาน”",
+      "installShortcut": "“ติดตั้งและสร้างทางลัด”",
+      "install": "“ติดตั้ง”",
+      "castSave": "“แคสต์ บันทึก และแชร์”",
+      "installPage": "“ติดตั้งหน้าเป็นแอป”",
+      "menuWords": "“ติดตั้ง” / “หน้าจอหลัก” / “หน้าจอโฮม”",
+      "openInBrowser": "“เปิดในเบราว์เซอร์”",
+      "openInSafari": "“เปิดใน Safari”",
+      "openInChrome": "“เปิดใน Chrome”"
+    },
+    "en": {
+      "share": "“Share”",
+      "addHome": "“Add to Home Screen”",
+      "addHomeOther": "“Add to Home Screen”",
+      "asWebApp": "“Open as Web App”",
+      "add": "“Add”",
+      "viewMore": "“View More”",
+      "editActions": "“Edit Actions”",
+      "installShortcut": "“Install and create shortcut”",
+      "install": "“Install”",
+      "castSave": "“Cast, save, and share”",
+      "installPage": "“Install page as app”",
+      "menuWords": "“Install” / “Home screen”",
+      "openInBrowser": "“Open in browser”",
+      "openInSafari": "“Open in Safari”",
+      "openInChrome": "“Open in Chrome”"
+    }
+  },
+  "texts": {
+    "title": {
+      "th": "ติดตั้ง {{app}} บนเครื่องนี้",
+      "en": "Install {{app}} on this device"
+    },
+    "why": {
+      "th": "เปิดจากไอคอนบนหน้าจอได้ทันที ไม่ต้องพิมพ์ที่อยู่เว็บ",
+      "en": "Open it from an icon on your screen, without typing the address."
+    },
+    "offline": {
+      "th": "ต้องต่ออินเทอร์เน็ตก่อนติดตั้ง",
+      "en": "Connect to the internet to install."
+    },
+    "installed": {
+      "th": "ติดตั้งไว้แล้ว? เปิด {{app}} จากไอคอนบนหน้าจอได้เลย",
+      "en": "Already installed? Open {{app}} from its icon."
+    },
+    "others": {
+      "th": "วิธีติดตั้งบนเครื่องแบบอื่น",
+      "en": "How to install on another kind of device"
+    },
+    "othersFirst": {
+      "th": "เปิด {{address}} บนเครื่องนั้น แล้วทำตามนี้",
+      "en": "Open {{address}} on that device, then follow these steps."
+    }
+  },
+  "places": {
+    "ios-safari": {
+      "heading": { "th": "iPhone และ iPad (ใน Safari)", "en": "iPhone and iPad (in Safari)" },
+      "steps": ["share", "addHome", "asWebApp", "add", "openAndSignIn"]
+    },
+    "ios-other": {
+      "steps": ["shareOther", "addHomeOther", "asWebApp", "add", "openAndSignIn"]
+    },
+    "android-chrome": {
+      "heading": { "th": "Android (ใน Chrome)", "en": "Android (in Chrome)" },
+      "steps": ["chromeMenu", "installShortcut", "install", "open"]
+    },
+    "android-other": {
+      "steps": ["browserMenu", "menuWords", "installOrAdd", "open"]
+    },
+    "desktop-chromium": {
+      "heading": {
+        "th": "คอมพิวเตอร์ (ใน Chrome หรือ Edge)",
+        "en": "Computer (in Chrome or Edge)"
+      },
+      "steps": ["addressIcon", "installClick"]
+    },
+    "desktop-other": {
+      "why": {
+        "th": "เปิดหน้านี้ใน Chrome หรือ Edge แล้วเลือก “ติดตั้งแอป” อีกครั้ง",
+        "en": "Open this page in Chrome or Edge, then choose “Install the app” again."
+      },
+      "steps": []
+    },
+    "line": {
+      "why": {
+        "th": "หน้านี้เปิดอยู่ใน LINE ซึ่งติดตั้งแอปไม่ได้ ต้องเปิดในเบราว์เซอร์ก่อน",
+        "en": "This page is open inside LINE, which cannot install apps. Open it in your browser first."
+      },
+      "steps": ["leaveLine", "chooseAgain"]
+    },
+    "in-app": {
+      "why": {
+        "th": "หน้านี้เปิดอยู่ในแอปอื่น ซึ่งติดตั้งแอปไม่ได้ ต้องเปิดในเบราว์เซอร์ก่อน",
+        "en": "This page is open inside another app, which cannot install apps. Open it in your browser first."
+      },
+      "steps": ["appMenu", "openInBrowser", "chooseAgain"]
+    }
+  },
+  "steps": {
+    "share": {
+      "icon": "share",
+      "text": { "th": "แตะ {{share}}", "en": "Tap {{share}}." },
+      "hint": {
+        "th": "ไม่เห็นปุ่มนี้? แตะปุ่มเมนูข้างช่องที่อยู่เว็บก่อน",
+        "en": "Can’t see it? Tap the menu button beside the address bar first."
+      }
+    },
+    "shareOther": {
+      "icon": "share",
+      "text": { "th": "แตะ {{share}}", "en": "Tap {{share}}." },
+      "hint": {
+        "th": "อยู่ทางขวาของช่องที่อยู่เว็บ หรือในเมนูของเบราว์เซอร์",
+        "en": "It is at the right of the address bar, or in the browser’s menu."
+      }
+    },
+    "addHome": {
+      "icon": "add",
+      "text": { "th": "เลื่อนลง แล้วแตะ {{addHome}}", "en": "Scroll down and tap {{addHome}}." },
+      "hint": {
+        "th": "ไม่เห็นรายการนี้? แตะ {{viewMore}} หรือ {{editActions}} ที่ท้ายรายการ",
+        "en": "Can’t see it? Tap {{viewMore}} or {{editActions}} at the end of the list."
+      }
+    },
+    "addHomeOther": {
+      "icon": "add",
+      "text": { "th": "แตะ {{addHomeOther}}", "en": "Tap {{addHomeOther}}." }
+    },
+    "asWebApp": {
+      "icon": "toggle",
+      "text": {
+        "th": "เปิดใช้ {{asWebApp}} ถ้ามีให้เลือก",
+        "en": "Turn on {{asWebApp}} if it is there."
+      }
+    },
+    "add": {
+      "text": { "th": "แตะ {{add}}", "en": "Tap {{add}}." }
+    },
+    "openAndSignIn": {
+      "icon": "app",
+      "text": {
+        "th": "เปิด {{app}} จากไอคอนบนหน้าจอ แล้วเข้าสู่ระบบในแอป",
+        "en": "Open {{app}} from its icon and sign in there."
+      }
+    },
+    "chromeMenu": {
+      "icon": "dots",
+      "text": {
+        "th": "แตะปุ่มเมนู ⋮ ทางขวาของช่องที่อยู่เว็บ",
+        "en": "Tap the menu button ⋮ at the right of the address bar."
+      }
+    },
+    "installShortcut": {
+      "icon": "download",
+      "text": { "th": "แตะ {{installShortcut}}", "en": "Tap {{installShortcut}}." },
+      "hint": {
+        "th": "ไม่เห็นรายการนี้? เลือกรายการที่มีคำว่า {{menuWords}}",
+        "en": "Can’t see it? Choose the line that says {{menuWords}}."
+      }
+    },
+    "install": {
+      "text": { "th": "แตะ {{install}}", "en": "Tap {{install}}." }
+    },
+    "open": {
+      "icon": "app",
+      "text": { "th": "เปิด {{app}} จากไอคอนบนหน้าจอ", "en": "Open {{app}} from its icon." }
+    },
+    "browserMenu": {
+      "icon": "menu",
+      "text": { "th": "แตะปุ่มเมนูของเบราว์เซอร์", "en": "Tap the browser’s menu button." },
+      "hint": {
+        "th": "มักอยู่ที่มุมบนหรือมุมล่างของหน้าจอ",
+        "en": "It is usually in a top or bottom corner of the screen."
+      }
+    },
+    "menuWords": {
+      "icon": "download",
+      "text": {
+        "th": "เลือกรายการที่มีคำว่า {{menuWords}}",
+        "en": "Choose the line that says {{menuWords}}."
+      }
+    },
+    "installOrAdd": {
+      "text": { "th": "แตะ {{install}} หรือ {{add}}", "en": "Tap {{install}} or {{add}}." }
+    },
+    "addressIcon": {
+      "icon": "computer",
+      "text": {
+        "th": "คลิกไอคอนติดตั้งทางขวาของช่องที่อยู่เว็บ",
+        "en": "Click the install icon at the right of the address bar."
+      },
+      "hint": {
+        "th": "ไม่เห็นไอคอนนี้ใน Chrome? คลิก ⋮ เลือก {{castSave}} แล้วเลือก {{installPage}}",
+        "en": "No icon in Chrome? Click ⋮, choose {{castSave}}, then {{installPage}}."
+      }
+    },
+    "installClick": {
+      "text": { "th": "คลิก {{install}}", "en": "Click {{install}}." }
+    },
+    "leaveLine": {
+      "icon": "leave",
+      "text": { "th": "เปิดในเบราว์เซอร์", "en": "Open in browser" },
+      "hint": {
+        "th": "ถ้ากดแล้วไม่เปิด ให้ใช้เมนูของ LINE เปิดหน้านี้ในเบราว์เซอร์",
+        "en": "If nothing opens, use LINE’s own menu to open this page in a browser."
+      }
+    },
+    "chooseAgain": {
+      "icon": "download",
+      "text": {
+        "th": "เมื่อเบราว์เซอร์เปิดขึ้น เลือก “ติดตั้งแอป” อีกครั้ง",
+        "en": "When the browser opens, choose “Install the app” again."
+      }
+    },
+    "appMenu": {
+      "icon": "more",
+      "text": {
+        "th": "แตะปุ่มเมนู ⋯ หรือ ⋮ ที่มุมหน้าจอ",
+        "en": "Tap the menu button ⋯ or ⋮ in the corner of the screen."
+      }
+    },
+    "openInBrowser": {
+      "icon": "leave",
+      "text": { "th": "แตะ {{openInBrowser}}", "en": "Tap {{openInBrowser}}." },
+      "hint": {
+        "th": "บางเครื่องเขียนว่า {{openInSafari}} หรือ {{openInChrome}}",
+        "en": "On some phones it says {{openInSafari}} or {{openInChrome}}."
+      }
+    }
+  }
+}

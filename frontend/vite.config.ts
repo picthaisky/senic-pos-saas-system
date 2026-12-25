@@ -21,6 +21,24 @@ function fontLicence(): Plugin {
   }
 }
 
+/** The same as in index.html. Shown in search results and when a browser asks whether to install. */
+const DESCRIPTION =
+  'ระบบขายหน้าร้าน: ขาย รับชำระเงิน พิมพ์ใบเสร็จ ดูยอดขายและสต็อก ขายเงินสดต่อได้เมื่อไม่มีอินเทอร์เน็ต'
+
+/** Pictures of the app for that question. e2e-mock/app-pictures.spec.ts makes them. */
+const SCREENSHOTS = [
+  { file: 'till-phone', sizes: '824x1830', form_factor: 'narrow', label: 'ขายหน้าร้าน' },
+  { file: 'dashboard-phone', sizes: '824x1830', form_factor: 'narrow', label: 'แดชบอร์ด' },
+  { file: 'orders-phone', sizes: '824x1830', form_factor: 'narrow', label: 'ประวัติการขาย' },
+  { file: 'till-wide', sizes: '1280x800', form_factor: 'wide', label: 'ขายหน้าร้านบนแท็บเล็ต' },
+].map(({ file, ...rest }) => ({
+  src: `screenshots/${file}.png`,
+  type: 'image/png',
+  form_factor: rest.form_factor as 'narrow' | 'wide',
+  sizes: rest.sizes,
+  label: rest.label,
+}))
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   // docker-compose exposes the API on :5000; `dotnet run` uses :5247
@@ -35,14 +53,19 @@ export default defineConfig(({ mode }) => {
         registerType: 'prompt',
         includeAssets: ['favicon.ico', 'logo.svg', 'apple-touch-icon-180x180.png'],
         manifest: {
+          // What makes it the same app when start_url changes one day.
+          id: '/',
           name: 'Senic POS',
           short_name: 'Senic POS',
-          description: 'Multi-tenant POS SaaS',
+          description: DESCRIPTION,
           lang: 'th',
+          dir: 'ltr',
+          categories: ['business', 'shopping'],
           theme_color: '#042f2e',
           background_color: '#f7f5f1',
           display: 'standalone',
           start_url: '/',
+          scope: '/',
           icons: [
             { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
             { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
@@ -54,9 +77,20 @@ export default defineConfig(({ mode }) => {
               purpose: 'maskable',
             },
           ],
+          // A long press on the icon. Someone who may not open the page is sent to their own.
+          shortcuts: [
+            { name: 'ขายหน้าร้าน', url: '/pos' },
+            { name: 'ประวัติการขาย', url: '/orders' },
+            { name: 'แดชบอร์ด', url: '/dashboard' },
+          ].map((page) => ({
+            ...page,
+            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+          })),
+          screenshots: SCREENSHOTS,
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+          globIgnores: ['screenshots/**'], // only the browser's question shows them
           navigateFallbackDenylist: [/^\/api\//, /^\/hubs\//],
           // Adds the push and notification-click handlers (public/push-sw.js).
           importScripts: ['push-sw.js'],

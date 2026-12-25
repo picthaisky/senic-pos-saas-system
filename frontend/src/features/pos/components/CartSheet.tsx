@@ -32,7 +32,7 @@ export function CartSheet({ open, onClose, children }: CartSheetProps) {
       // Dialogs opened from the cart report here too.
       onClose={(event) => event.target === ref.current && open && onClose()}
       onClick={(event) => event.target === ref.current && onClose()}
-      className="mx-0 mt-auto mb-0 h-[calc(100dvh-3rem)] max-h-none w-full max-w-none flex-col overflow-hidden rounded-t-2xl border-t border-border bg-surface p-0 outline-none pb-[env(safe-area-inset-bottom)] text-fg shadow-dialog backdrop:bg-black/50 open:flex"
+      className="mx-0 mt-auto mb-0 h-[calc(100dvh-max(3rem,env(safe-area-inset-top)))] max-h-none w-full max-w-none flex-col overflow-hidden rounded-t-2xl border-t border-border bg-surface p-0 outline-none pb-[env(safe-area-inset-bottom)] text-fg shadow-dialog backdrop:bg-black/50 open:flex"
     >
       {open && (
         <>

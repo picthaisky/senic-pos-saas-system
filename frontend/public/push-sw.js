@@ -19,7 +19,7 @@ self.addEventListener('push', (event) => {
       // Same tag = a newer alert about the same thing replaces the older one.
       tag: data.tag,
       icon: '/pwa-192x192.png',
-      badge: '/pwa-64x64.png',
+      badge: '/badge-96x96.png', // white on nothing: Android draws only its shape
       data: { url: data.url || '/' },
     }),
   )

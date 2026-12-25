@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { InstallNotice } from '@/components/install/InstallNotice'
 import { Button, Chip, ChipGroup, EmptyState, ErrorState, Spinner } from '@/components/ui'
 import type { InventoryItem } from '@/features/inventory/types'
 import { formatDateTime } from '@/lib/format'
@@ -112,14 +113,17 @@ export function ProductGrid({ text, onClearText, category, onCategory }: Product
           )
         }
         footnote={
-          online && syncedAt && refreshFailed ? (
-            <p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-warning">
-              {t('pos.grid.refreshFailed', { time: formatDateTime(syncedAt) })}
-              <Button variant="ghost" onClick={() => void syncCatalog()}>
-                {t('common.retry')}
-              </Button>
-            </p>
-          ) : null
+          <>
+            {!query && chosen === null && <InstallNotice onTill />}
+            {online && syncedAt && refreshFailed && (
+              <p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-warning">
+                {t('pos.grid.refreshFailed', { time: formatDateTime(syncedAt) })}
+                <Button variant="ghost" onClick={() => void syncCatalog()}>
+                  {t('common.retry')}
+                </Button>
+              </p>
+            )}
+          </>
         }
       />
     </>

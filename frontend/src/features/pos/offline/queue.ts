@@ -24,9 +24,23 @@ interface QueueState {
   /** Queued orders of the signed-in user's tenant, oldest first. */
   orders: QueuedOrder[]
   syncing: boolean
+  /** Set to show the list of them from elsewhere; the button in the shell opens it. */
+  listOpen: boolean
 }
 
-export const useOrderQueue = create<QueueState>(() => ({ orders: [], syncing: false }))
+export const useOrderQueue = create<QueueState>(() => ({
+  orders: [],
+  syncing: false,
+  listOpen: false,
+}))
+
+// The number on the icon of the installed app, where the system shows one: sales that wait are
+// noticed when nobody has the app open.
+useOrderQueue.subscribe(({ orders }, before) => {
+  if (orders.length !== before.orders.length) {
+    void navigator.setAppBadge?.(orders.length).catch(() => {})
+  }
+})
 
 const tenantId = () => useAuthStore.getState().user?.tenantId
 

@@ -61,6 +61,13 @@ function check(name, ok, detail = '') {
 const page = await fetch(base + '/')
 check('web serves the app', page.status === 200 && (await page.text()).includes('<div id="root">'))
 
+const policy = page.headers.get('content-security-policy') ?? ''
+check(
+  'the page comes with its content policy',
+  /script-src 'self';/.test(policy) && /frame-ancestors 'none'/.test(policy) && !policy.includes('unsafe') && page.headers.get('x-content-type-options') === 'nosniff',
+  policy ? 'unexpected policy' : 'no policy',
+)
+
 const spa = await fetch(base + '/inventory')
 check('client-side routes fall back to index.html', spa.status === 200)
 
@@ -69,6 +76,15 @@ check(
   'service worker is served and never cached',
   sw.status === 200 && sw.headers.get('cache-control') === 'no-cache',
   `cache-control: ${sw.headers.get('cache-control')}`,
+)
+
+const manifest = await fetch(base + '/manifest.webmanifest')
+check(
+  'the manifest of the installed app is served and never cached',
+  manifest.headers.get('content-type') === 'application/manifest+json' &&
+    manifest.headers.get('cache-control') === 'no-cache' &&
+    (await manifest.json()).display === 'standalone',
+  `status ${manifest.status}, ${manifest.headers.get('content-type')}`,
 )
 
 const health = await call('GET', '/health')

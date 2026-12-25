@@ -26,7 +26,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePushToggle } from '@/components/PushToggle'
-import { installApp, useInstallPrompt } from '@/components/pwa-install'
+import { installApp, useCanInstall } from '@/components/install/install'
 import { Button, ConfirmDialog, Spinner } from '@/components/ui'
 import { signOut, type SignOutQuestion, useSignOutQuestion } from '@/features/auth/sign-out'
 import { exportQueue } from '@/features/pos/offline/export'
@@ -120,6 +120,10 @@ export function UserMenu() {
             onOwnSales={() => {
               closeForDialog()
               setShowingSales(true)
+            }}
+            onInstall={() => {
+              closeForDialog()
+              void installApp()
             }}
             onChangePassword={() => {
               closeForDialog()
@@ -230,7 +234,11 @@ function Panel({
     <div
       ref={panel}
       id={id}
-      style={{ top: place.top, right: place.right, maxHeight: `calc(100dvh - ${place.top + 8}px)` }}
+      style={{
+        top: place.top,
+        right: place.right,
+        maxHeight: `calc(100dvh - ${place.top + 8}px - env(safe-area-inset-bottom))`,
+      }}
       className="fixed inset-auto z-50 m-0 w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-border bg-surface p-2 text-fg shadow-dropdown"
     >
       {children}
@@ -244,6 +252,7 @@ function MenuContent({
   signingOut,
   onClose,
   onOwnSales,
+  onInstall,
   onChangePassword,
   onSignOut,
 }: {
@@ -252,6 +261,7 @@ function MenuContent({
   signingOut: boolean
   onClose: () => void
   onOwnSales: () => void
+  onInstall: () => void
   onChangePassword: () => void
   onSignOut: () => void
 }) {
@@ -259,7 +269,7 @@ function MenuContent({
   const online = useNetworkStore((state) => state.online)
   const theme = useThemeStore((state) => state.theme)
   const toggleTheme = useThemeStore((state) => state.toggleTheme)
-  const canInstall = useInstallPrompt((state) => state.event !== null)
+  const canInstall = useCanInstall()
   const shop = useShopSettings().data
   const shopName = shop?.shopName
   const maySell = useMaySell()
@@ -322,14 +332,11 @@ function MenuContent({
           </MenuButton>
         )
       )}
+      {canInstall && push.installFirst && (
+        <p className="px-3 pt-2 pb-1 pl-11 text-sm text-muted">{t('push.installFirst')}</p>
+      )}
       {canInstall && (
-        <MenuButton
-          icon={Download}
-          onClick={() => {
-            onClose()
-            void installApp()
-          }}
-        >
+        <MenuButton icon={Download} onClick={onInstall}>
           {t('pwa.install')}
         </MenuButton>
       )}

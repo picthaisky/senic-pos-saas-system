@@ -3,6 +3,7 @@ import { Banknote, ChartColumn, Receipt, RefreshCw, ShoppingBag, Table2 } from '
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NoSalesIllustration } from '@/components/illustrations'
+import { InstallNotice } from '@/components/install/InstallNotice'
 import {
   Button,
   Card,
@@ -79,6 +80,7 @@ export function DashboardPage() {
           </>
         }
       />
+      <InstallNotice />
 
       {nothing ? (
         <Card>

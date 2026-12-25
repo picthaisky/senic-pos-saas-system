@@ -91,7 +91,7 @@ function Discarded({ sale }: { sale: DiscardedSale }) {
       <p className="text-muted">
         {t('offline.discardedList.discardedBy', {
           time: formatDateTime(sale.discardedAt),
-          name: sale.discardedByName ?? t('audit.unknownUser'),
+          name: sale.discardedByName ?? t('common.unknownUser'),
         })}
       </p>
     </li>

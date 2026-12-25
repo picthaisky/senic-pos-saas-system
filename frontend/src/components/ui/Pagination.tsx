@@ -32,7 +32,8 @@ export function Pagination({
         <select
           value={pageSize}
           onChange={(event) => onPageSizeChange(Number(event.target.value))}
-          className="h-9 rounded-lg border border-border-strong bg-surface px-2 text-fg pointer-coarse:h-11"
+          // Smaller letters would make an iPhone zoom in.
+          className="h-9 rounded-lg border border-border-strong bg-surface px-2 text-fg pointer-coarse:h-11 pointer-coarse:text-base"
         >
           {pageSizeOptions.map((size) => (
             <option key={size} value={size}>

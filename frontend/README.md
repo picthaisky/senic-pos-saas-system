@@ -23,6 +23,7 @@ Dev server ส่งต่อ `/api` และ `/hubs` ไปที่ backend �
 | `npm run dev`            | Dev server พร้อม HMR                                      |
 | `npm run build`          | Type-check แล้ว build ลง `dist/` พร้อม service worker      |
 | `npm run check:bundle`   | ตรวจขนาดไฟล์หลัง build (ดูหัวข้อ "งบขนาดไฟล์")                 |
+| `npm run check:pwa`      | ตรวจหลัง build ว่าติดตั้งแอปได้ (ดูหัวข้อ "แอปที่ติดตั้งได้")           |
 | `npm run preview`        | เปิด `dist/` เพื่อทดสอบ PWA                                 |
 | `npm test`               | Vitest + React Testing Library                           |
 | `npm run e2e:mock`       | Playwright กับ API จำลอง เปิดและปิด dev server เอง          |
@@ -76,17 +77,28 @@ Dev server ส่งต่อ `/api` และ `/hubs` ไปที่ backend �
   ระบบไม่ส่งซ้ำให้อัตโนมัติ
 - **การ login**: ถ้าเปิดแอปตอนติดต่อเซิร์ฟเวอร์ไม่ได้ แอปจะใช้ข้อมูลผู้ใช้คนล่าสุดของเครื่องนี้ต่อ (ไม่มี token)
   เพื่อให้ขายต่อได้ การ login ครั้งแรกและการออกจากระบบแล้วเข้าใหม่ต้องออนไลน์
-- **อัปเดตเวอร์ชัน**: เมื่อมีเวอร์ชันใหม่จะมีแถบแจ้งให้กด "อัปเดต" แอปไม่ reload เองระหว่างขาย
+- **อัปเดตเวอร์ชัน**: เมื่อมีเวอร์ชันใหม่จะมีแถบแจ้งให้กด "อัปเดตตอนนี้" แอปไม่ reload เองระหว่างขาย
 
 ทดสอบได้ในโหมด mock: เปิด DevTools → Network → Offline แล้วลองขายในหน้า POS
-ส่วน service worker (เปิดแอปได้โดยไม่มีเน็ต, ปุ่มติดตั้งแอป) ต้องทดสอบด้วย `npm run build && npm run preview`
+ส่วน service worker (เปิดแอปได้โดยไม่มีเน็ต) ต้องทดสอบด้วย `npm run build && npm run preview`
+
+## แอปที่ติดตั้งได้
+
+คู่มือสำหรับร้านคือ `../docs/mobile-guide.th.md` แผนและสิ่งที่ต้องลองบนเครื่องจริงอยู่ในหัวข้อ 20 ของ `../docs/project/10-ux-ui-modernization-plan.md`
+
+- **ปุ่มติดตั้ง**: `src/components/install/` ฟังเหตุการณ์ของเบราว์เซอร์ตั้งแต่เปิดหน้า และแสดงขั้นตอนตามเครื่องจาก `guide.json`
+  ไฟล์นี้กับ `scripts/check-pwa.mjs` ต้องเหมือนกันทุกไบต์ใน Senic ทั้ง 4 ระบบ ถ้าแก้ ให้แก้ทั้งหมด
+- **บันทึกไฟล์**: ใช้ `saveFile` ใน `src/lib/save-file.ts` เท่านั้น ในแอปบน iPhone ไฟล์ต้องออกทางแผงแชร์ การดาวน์โหลดแบบเดิมทำให้กลับเข้าแอปไม่ได้
+- **ตรวจหลัง build**: `npm run check:pwa` อ่าน manifest ไอคอน และภาพจาก `dist/` ส่วน `e2e/install.spec.ts` ถาม Chrome เองว่าติดตั้งได้หรือไม่
+- **ภาพในกล่องติดตั้ง** (`public/screenshots/`): ทำใหม่เมื่อหน้าจอเปลี่ยนด้วย
+  `APP_PICTURES=1 npx playwright test -c playwright.mock.config.ts app-pictures`
 
 ## การแจ้งเตือนแบบ real-time และการส่งออกข้อมูล
 
 - **Real-time**: เมื่อ login กับ backend จริง แอปจะต่อ SignalR ที่ `/hubs/notifications`
   การขายใหม่ทำให้ตัวเลขในหน้า Dashboard และ Inventory อัปเดตเอง และมีข้อความแจ้งเมื่อสินค้าถึงจุดสั่งซื้อ
   (เฉพาะ Admin และ Owner) โค้ดอยู่ที่ `src/app/realtime.ts` โหมด mock ไม่มี hub จึงไม่ทำงานในโหมดนั้น
-- **Push notification**: Admin และ Owner จะเห็นปุ่มกระดิ่งบนแถบด้านบน กดเพื่อให้เครื่องนี้ได้รับแจ้งเมื่อสินค้าถึงจุดสั่งซื้อ
+- **Push notification**: Admin และ Owner จะเห็นรายการรูปกระดิ่งในเมนูผู้ใช้งาน กดเพื่อให้เครื่องนี้ได้รับแจ้งเมื่อสินค้าถึงจุดสั่งซื้อ
   แม้ปิดแอปอยู่ แอปยกเลิกให้เองเมื่อออกจากระบบ ปุ่มจะแสดงเฉพาะเมื่อใช้ได้จริง คือ build แบบ production
   (`npm run build && npm run preview` เพราะต้องมี service worker), เปิดผ่าน HTTPS หรือ localhost,
   และ backend ตั้งค่า push ไว้ โค้ดอยู่ที่ `src/lib/push.ts` และ `public/push-sw.js`

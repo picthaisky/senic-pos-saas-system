@@ -174,7 +174,7 @@ export function AuditPage() {
         // The provider changed the shop's plan or registered details; who there is not shown.
         entry.byPlatform
           ? t('audit.byPlatform')
-          : (entry.userName ?? <span className="text-muted">{t('audit.unknownUser')}</span>),
+          : (entry.userName ?? <span className="text-muted">{t('common.unknownUser')}</span>),
     },
     {
       key: 'action',

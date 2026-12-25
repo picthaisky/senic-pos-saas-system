@@ -130,7 +130,7 @@ pipeline {
           steps {
             sh '''
               sh "$CI_TOOLS/in-container.sh" tools sh -euc '
-                node --test deploy/portainer.test.mjs deploy/compose.test.mjs deploy/jenkins.test.mjs
+                node --test deploy/portainer.test.mjs deploy/compose.test.mjs deploy/jenkins.test.mjs deploy/web-headers.test.mjs
                 sh -n deploy/jenkins/in-container.sh
                 POSTGRES_PASSWORD=placeholder JWT_KEY=placeholder docker compose -f deploy/docker-compose.yml config --quiet
               '
@@ -185,6 +185,7 @@ pipeline {
                 npm test
                 npm run build
                 npm run check:bundle
+                npm run check:pwa
               '
             '''
           }

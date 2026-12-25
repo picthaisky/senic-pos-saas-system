@@ -2,22 +2,14 @@ import { RefreshCw, X } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRegisterSW } from 'virtual:pwa-register/react'
-import { create } from 'zustand'
 import { Button } from '@/components/ui'
 import { useSaleInProgress } from '@/features/pos/useSaleInProgress'
 import { cn } from '@/lib/cn'
 import { useAuthStore } from '@/stores/auth'
+import { type PwaUpdate, usePwaUpdate } from './pwa-update'
 
 /** A till is left open for days; without this it would hear of a new version only by chance. */
 const LOOK_FOR_UPDATE_MS = 60 * 60_000
-
-interface PwaUpdate {
-  apply: () => void
-  dismiss: () => void
-}
-
-/** The new version that waits to be used, if any. */
-const usePwaUpdate = create<{ update: PwaUpdate | null }>(() => ({ update: null }))
 
 /**
  * Registers the service worker, once for the app, and offers a new version once it has been

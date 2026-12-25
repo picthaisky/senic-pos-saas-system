@@ -1,5 +1,5 @@
 import { openDB } from 'idb'
-import { z } from 'zod'
+import { z } from '@/lib/zod'
 import type { QueuedOrder } from './offline/db'
 import {
   emptyDevice,

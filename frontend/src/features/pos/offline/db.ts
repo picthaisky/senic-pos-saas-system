@@ -83,6 +83,8 @@ export const offlineDb = {
     (await (await db()).getAllFromIndex('orderQueue', 'byTenant', tenantId)).sort((a, b) =>
       a.createdAt.localeCompare(b.createdAt),
     ),
+  /** Of every shop that used this browser. */
+  countOrders: async () => (await db()).count('orderQueue'),
   getOrder: async (clientOrderId: string) => (await db()).get('orderQueue', clientOrderId),
   /**
    * Changes an order that is still there, as one step. An order another tab has sent or

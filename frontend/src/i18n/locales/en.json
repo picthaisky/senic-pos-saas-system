@@ -4,6 +4,7 @@
     "tagline": "Point of sale"
   },
   "common": {
+    "unknownUser": "Deleted user",
     "loading": "Loading…",
     "close": "Close",
     "cancel": "Cancel",
@@ -17,6 +18,8 @@
     "error": "Something went wrong. Please try again.",
     "loadFailed": "Could not load the data",
     "exportCsv": "Export CSV",
+    "fileReady": "Your file is ready",
+    "shareFile": "Save or share",
     "exportFailed": "The export failed. Please try again."
   },
   "validation": {
@@ -296,7 +299,6 @@
   "audit": {
     "time": "Time",
     "user": "By",
-    "unknownUser": "Deleted user",
     "byPlatform": "Service provider",
     "noLimit": "no limit",
     "action": "Action",
@@ -837,8 +839,24 @@
   "pwa": {
     "updateAvailable": "A new version is ready",
     "updateAfterSale": "A new version is ready. Finish this sale first, then update.",
-    "reload": "Update",
-    "install": "Install app"
+    "reload": "Update now",
+    "install": "Install the app"
+  },
+  "install": {
+    "done": "Installed. Next time, open Senic POS from its icon.",
+    "later": "You can install it later: “Install the app” is in the menu.",
+    "beforeSelling": {
+      "title": "Install the app before you start selling",
+      "body": "Sales made without internet are kept in this browser. They can be lost if it is not opened for several days or its data is cleared."
+    },
+    "waiting": {
+      "title": "Send the waiting sales before you install",
+      "body_one": "{{count}} sale is waiting to be sent from this browser. The installed app cannot see it.",
+      "body_other": "{{count}} sales are waiting to be sent from this browser. The installed app cannot see them.",
+      "signIn_one": "{{count}} sale is waiting to be sent from this browser. Sign in to send it first, then install.",
+      "signIn_other": "{{count}} sales are waiting to be sent from this browser. Sign in to send them first, then install.",
+      "show": "Show the waiting sales"
+    }
   },
   "realtime": {
     "lowStock": "{{name}} is running low: {{quantity}} left",
@@ -849,7 +867,8 @@
     "turnOff": "Turn off notifications on this device",
     "enabled": "Notifications are on. This device will be told when stock runs low.",
     "disabled": "Notifications are off on this device",
-    "blocked": "The browser is blocking notifications for this site. Allow them in the browser settings."
+    "blocked": "The browser is blocking notifications for this site. Allow them in the browser settings.",
+    "installFirst": "On iPhone and iPad, install the app first, then turn on notifications in it."
   },
   "reports": {
     "download": "Download .xlsx",

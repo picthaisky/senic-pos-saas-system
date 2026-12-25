@@ -79,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   Reflect.deleteProperty(navigator, 'serviceWorker')
 })
 
@@ -98,6 +99,16 @@ describe('getPushState', () => {
 
     expect(await getPushState()).toBe('unsupported')
     expect(calls).toHaveLength(0)
+  })
+
+  it('asks for the installed app first in a browser of an iPhone, if the server sends any', async () => {
+    Reflect.deleteProperty(window, 'PushManager') // there only in the app on the home screen
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1',
+    )
+    expect(await getPushState()).toBe('install-first')
+    server.hasKeys = false
+    expect(await getPushState()).toBe('unsupported')
   })
 
   it('reports blocked, unavailable, off and on', async () => {
