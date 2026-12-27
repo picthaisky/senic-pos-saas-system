@@ -96,6 +96,15 @@ test('the log of every container is limited, and the limits can be changed', () 
   }
 })
 
+// Without the slash rclone calls a wrong key, address or region "is a file not a directory", and the log hides the cause.
+test('the off-site copy ends its folder with a slash, so that the log says why a copy failed', () => {
+  const script = resolve().services['backup-offsite'].command.join('\n')
+  assert.match(script, /^ *dest="offsite:\$\$BACKUP_S3_BUCKET\/\$\$\{BACKUP_S3_PREFIX%\/\}\/"$/m)
+  const targets = [...script.matchAll(/rclone copy \S+ (\S+)/g)].map((match) => match[1])
+  assert.ok(targets.length > 0)
+  for (const target of targets) assert.match(target, /^"\$\$(dest|\{dest\}[\w-]+\/)"$/)
+})
+
 test('support access is off until it is switched on', () => {
   const off = resolve().services.api.environment
   assert.equal(off.SupportAccess__Enabled, 'false')

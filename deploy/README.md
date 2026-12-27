@@ -417,10 +417,34 @@ Container `backup-offsite` คัดลอกไฟล์ `.dump` ทุกไ�
 | `BACKUP_OFFSITE_KEEP_DAYS`    | ลบสำเนาที่เก่ากว่านี้ ค่าเริ่มต้น 90 วัน ใส่ `0` เพื่อเก็บตลอด                                        |
 
 - ตรวจทุก 5 นาที ไฟล์ที่ส่งแล้วไม่ถูกส่งซ้ำ ไฟล์ใหม่จึงไปถึงปลายทางภายในประมาณ 5 นาทีหลังสำรองเสร็จ
-- ถ้าส่งไม่สำเร็จ จะลองใหม่ทุก 5 นาที และ container เป็น unhealthy เมื่อไม่มีการส่งสำเร็จเกิน 30 นาที ดูสาเหตุที่ log ของ `backup-offsite`
+- ถ้าส่งไม่สำเร็จ จะลองใหม่ทุก 5 นาที และ container เป็น unhealthy เมื่อไม่มีการส่งสำเร็จเกิน 30 นาที ดูสาเหตุที่ log ของ `backup-offsite` (ตาราง "ส่งไม่สำเร็จ ดูที่ไหน" ด้านล่าง)
 - Container นี้อ่าน volume `db-backups` ได้อย่างเดียว จึงทำไฟล์สำรองในเครื่องเสียไม่ได้
 - ไฟล์สำรองมีข้อมูลลูกค้าและรหัสผ่านที่ hash แล้ว และ **ไม่ถูกเข้ารหัสก่อนส่ง** ให้เปิดการเข้ารหัสฝั่งผู้ให้บริการและอย่าเปิด bucket เป็นสาธารณะ
 - ยืนยันหลังตั้งค่า: log ของ `backup-offsite` ต้องขึ้น `copying backups to offsite:...` และไฟล์ต้องปรากฏใน bucket
+
+#### ส่งไม่สำเร็จ ดูที่ไหน
+
+ไฟล์สำรองบน server ยังครบ แต่ยังไม่มีสำเนานอก server เปิด log ของ container `backup-offsite` ใน Portainer แล้วหาข้อความในตารางนี้
+
+| ข้อความใน log | สาเหตุ | แก้ที่ |
+| --- | --- | --- |
+| `SignatureDoesNotMatch` | Secret ไม่ตรงกับ key | `BACKUP_S3_SECRET_ACCESS_KEY` คัดลอกใหม่ให้ครบ ไม่มีช่องว่างหัวท้าย |
+| `InvalidAccessKeyId` | ไม่มี key นี้ หรือเป็นของผู้ให้บริการอื่น | `BACKUP_S3_ACCESS_KEY_ID` |
+| `AccessDenied` | Key ใช้ได้ แต่ไม่มีสิทธิ์กับ bucket นี้ | ให้สิทธิ์ list, อ่าน, เขียน และลบ ใน bucket ที่ผู้ให้บริการ |
+| `NoSuchBucket` | ไม่มี bucket ชื่อนี้ ระบบไม่สร้างให้เอง | สร้าง bucket หรือแก้ `BACKUP_S3_BUCKET` (ใส่ชื่ออย่างเดียว) |
+| `the region is wrong; expecting '...'` | Region ไม่ตรง | `BACKUP_S3_REGION` ใส่ค่าที่ log บอกหลังคำว่า expecting |
+| `no such host` | ชื่อ host ของ endpoint ผิด หรือ server ออกอินเทอร์เน็ตไม่ได้ | `BACKUP_S3_ENDPOINT` |
+| `connection refused` | Port ผิด หรือปลายทางปิดอยู่ | `BACKUP_S3_ENDPOINT` |
+| `server gave HTTP response to HTTPS client` | ปลายทางเป็น http แต่ endpoint ไม่ได้ขึ้นต้นด้วย `http://` | `BACKUP_S3_ENDPOINT` |
+
+ถ้า log มีแต่ `is a file not a directory` แปลว่า stack ยังใช้ไฟล์รุ่นก่อน ซึ่งไม่บอกสาเหตุจริง (ข้อความนี้ไม่ได้แปลว่ามีไฟล์ผิด) ดูสาเหตุได้ทันทีโดยไม่ต้อง deploy:
+
+```bash
+docker exec senicpos-backup-offsite-1 sh -c \
+  'rclone lsf "offsite:$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/" --retries 1 --low-level-retries 1'
+```
+
+แก้ตัวแปรของ stack แล้วกด Update the stack container จะเป็น healthy ภายใน 5 นาทีหลังคัดลอกสำเร็จ
 
 ดึงไฟล์จากปลายทางกลับมาเมื่อ server เดิมใช้ไม่ได้ (รันบน server ใหม่ที่สร้าง stack ด้วยตัวแปรชุดเดิมแล้ว):
 

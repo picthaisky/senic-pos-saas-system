@@ -157,14 +157,16 @@ services:
           echo "off-site copy is OFF: set BACKUP_S3_BUCKET (deploy/README.md). Backups exist on this server only."
           while true; do sleep 3600; done
         fi
-        dest="offsite:$$BACKUP_S3_BUCKET/$$BACKUP_S3_PREFIX"
+        # The slash at the end matters. Without it rclone first asks whether the folder is a file, and
+        # calls every refusal (wrong key, address or region) "is a file not a directory".
+        dest="offsite:$$BACKUP_S3_BUCKET/$${BACKUP_S3_PREFIX%/}/"
         echo "copying backups to $$dest"
         while true; do
           # Only *.dump: a dump still being written has another name.
           if rclone copy /backups "$$dest" --include '*.dump' --stats-one-line -v; then
             # Pictures of items go beside the dumps. Copied, never deleted there: a picture
             # removed in the app stays in the off-site copy.
-            rclone copy /uploads "$$dest/uploads" --stats-one-line -v \
+            rclone copy /uploads "$${dest}uploads/" --stats-one-line -v \
               || echo "could not copy the pictures off-site" >&2
             touch /tmp/last-success
             if [ "$$BACKUP_OFFSITE_KEEP_DAYS" -gt 0 ]; then
