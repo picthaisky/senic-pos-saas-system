@@ -1,11 +1,12 @@
 import {
   type APIRequestContext,
+  test as base,
   type CDPSession,
   expect,
   type Locator,
   type Page,
-  test,
 } from '@playwright/test'
+import { randomInt } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
 // The main journeys of the app in a real browser, against a real backend and database.
@@ -17,6 +18,21 @@ const account = {
   email: process.env.E2E_EMAIL ?? '',
   password: process.env.E2E_PASSWORD ?? '',
 }
+
+/**
+ * Every test comes from a client address of its own, as shops do. The API answers 60 sign-ins and
+ * refreshes a minute per address and refuses the rest with 429, and all the tests together make
+ * more than that. nginx passes the claimed address on, and the API believes it from nginx only
+ * (deploy/README.md). The addresses are of the range kept for tests (198.18.0.0/15). This holds for
+ * the page, for `request` and for a context a test opens itself.
+ */
+const test = base.extend({
+  // Playwright reads which fixtures are wanted from this pattern; it has to be there, empty.
+  // eslint-disable-next-line no-empty-pattern
+  extraHTTPHeaders: async ({}, provide) => {
+    await provide({ 'X-Forwarded-For': `198.18.${randomInt(256)}.${randomInt(1, 255)}` })
+  },
+})
 
 /** Optional: a folder to save a screenshot of each screen into, for a human to look at. */
 const shotsDir = process.env.E2E_SCREENSHOTS
